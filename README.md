@@ -2,7 +2,7 @@
 
 > RAG over a knowledge base that changes: Postgres outbox/CDC → Kafka → Spark Structured Streaming → Qdrant + pgvector,
 > an agentic LangGraph retriever that cites or abstains, token streaming over SSE, and a final test on Cloud Run with
-> Claude Haiku. **Headline (to be measured):** _index freshness p95 {F}s, faithfulness {G}, total cloud cost < ${C}._
+> a free-tier LLM. **Headline (to be measured):** _index freshness p95 {F}s, faithfulness {G}, total cloud cost $0._
 
 **Status:** 🟡 M0 bootstrap. Full design in [`PLAN.md`](PLAN.md) (Spanish). Courses behind it: Stream engines
 (Spark for ML ingestion), LLM Token Streaming, Grafana & latency engineering (Learning vault).

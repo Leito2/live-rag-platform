@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-Live RAG Platform: RAG over a knowledge base that changes (Postgres outbox/CDC → Redpanda/Kafka → Spark Structured Streaming → Qdrant + pgvector, agentic LangGraph retriever that cites or abstains, SSE token streaming, final test on Cloud Run with Claude Haiku).
+Live RAG Platform: RAG over a knowledge base that changes (Postgres outbox/CDC → Redpanda/Kafka → Spark Structured Streaming → Qdrant + pgvector, agentic LangGraph retriever that cites or abstains, SSE token streaming, final test on Cloud Run with a free-tier LLM).
 
 The repo is at **M0 bootstrap**. Most directories (`services/*`, `ingest/spark`, `eval`, `bench`, `observability`, `infra/{qdrant,redpanda,debezium}`) contain only `.gitkeep` placeholders. What actually exists: `packages/ragcore`, `infra/postgres/init.sql`, `infra/gcp/*.tf`, `analytics/sql/*.sql`, `docker-compose.yml`, `scripts/doctor.py`, and the tests. Don't assume a service exists because `PLAN.md` or `README.md` describes it.
 
-**`PLAN.md` (Spanish) is the source of truth for design.** Code comments cite it by section (e.g. "PLAN.md §4.3, ADR-2"). Read the relevant section before building a component: ADRs are in §2.2, event/table schemas in §2.3, the milestone list with acceptance criteria in §12 (M0–M10), risks in §13, v2 additions in §14, BigQuery analytics in §15. `README.md` is written in English and is progressive (concepts first, technical detail last); keep new README sections consistent with that skeleton (PLAN §11.2).
+**`PLAN.md` (Spanish) is the source of truth for design.** Code comments cite it by section (e.g. "PLAN.md §4.3, ADR-2"). Read the relevant section before building a component: ADRs are in §2.2, event/table schemas in §2.3, the milestone list with acceptance criteria in §12 (M0–M10), risks in §13, v2 additions in §14, BigQuery analytics in §15. **§16 records the latest decisions (MVP scope, $0 cloud, D1–D3) and overrides earlier sections where they conflict**; the newer ADRs live in `docs/adr/`. `README.md` is written in English and is progressive (concepts first, technical detail last); keep new README sections consistent with that skeleton (PLAN §11.2).
 
 ## Commands
 
@@ -43,16 +43,16 @@ Invariants that span multiple files — preserve them:
 - **Chunking must be identical at ingest and query time**, so it lives only in `ragcore` (`chunk_markdown`: split on `#`–`###` headings, then by `max_chars`, each chunk prefixed with `title › heading`).
 - **Versioning/cleanup (ADR-3):** events carry `doc_version`; ingestion ignores versions lower than the indexed one (`indexed_versions` table), deletes leftover chunk indexes when a doc shrinks, and a `delete` op removes all of a doc's points.
 - **Event contract** (`ragcore.domain.contracts.KBChange`) is the same whether it comes from the Python outbox relay (8 GB "lite") or Debezium (`⏳16GB`). `SSEEvent` fixes the stream event names: `status, token, citations, retract, done, error`.
-- `infra/postgres/init.sql` (`articles`, `outbox`, `kb_chunks` with `vector(384)` + generated `tsv`, `indexed_versions`, `qa_log`) must stay in sync with the contracts and the embedding dimension (e5-small, 384 — marked "verify in M2").
+- `infra/postgres/init.sql` (`articles`, `outbox`, `kb_chunks` with `vector(384)` + a `tsv` generated with the `spanish`/`english` config per `locale`, `indexed_versions`, `freshness_events`, `qa_log`) must stay in sync with the contracts and the embedding dimension (e5-small, 384 — marked "verify in M2").
 
-Resource/cost constraints that shape choices: everything must fit in 8 GB (`docker-compose.yml` sets per-service `mem_limit`; profiles `ingest`/`serve`/`full-lite`); spend is **$0 until the M8 final test** (LLM provider is `mock`/`ollama` in dev, Haiku only in the final test); GCP via Terraform is plan/validate only until then. The `llm-gateway` compose service builds from `../llm-gateway` (a sibling repo, not in this one).
+Resource/cost constraints that shape choices: everything must fit in 8 GB (`docker-compose.yml` sets per-service `mem_limit`; profiles `ingest`/`serve`/`full-lite`); spend is **$0 for the whole project, final test included** (ADR-0004): `mock`/`ollama` in dev, a free-tier provider (Gemini or Groq) through the gateway in M8, never Haiku; GCP runs inside the free trial, created just before M7, and Terraform is plan/validate only until then. Vertex AI Pipelines is out (no free tier); KFP runs with `kfp.local`. The `llm-gateway` compose service builds from `../llm-gateway` (a sibling repo, not in this one).
 
 ### Code architecture: hexagonal-lite ([ADR-0002](docs/adr/0002-hexagonal-lite.md))
 
 The repo root stays organized by deployable unit. Inside `ragcore`, the API and the Spark job, dependencies point inward only:
 
 - `ragcore/domain/`: pure rules and types (chunking, IDs, versioning, wire contracts). stdlib + pydantic only.
-- `ragcore/ports.py`: `Protocol`s the application needs (`Embedder`, `VectorIndex`; `ChatModel` arrives in M4).
+- `ragcore/ports.py`: `Protocol`s the application needs (`Embedder`, `VectorIndex`; `ChatModel` arrives in M4, `CacheInvalidator` in M6 per ADR-0003).
 - `ragcore/application/`: use cases (micro-batch indexing, the RAG graph). Imports domain + ports + orchestration libs like LangGraph.
 - `ragcore/adapters/`: port implementations used by 2+ deployables (Qdrant, pgvector, ONNX), with their deps as optional extras.
 - Each service's `main.py` is its composition root: the only place that picks and wires adapters.

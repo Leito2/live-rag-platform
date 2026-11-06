@@ -1,10 +1,10 @@
 # 📡 P3 — Live RAG Platform
 
 > **Plan de proyecto** (vive en este repo como `PLAN.md`). **Estado:** ✅ Plan completo (13/13 módulos), listo para implementar en la fase F7 del plan de Learning.
-> Stack: PostgreSQL (fuente + CDC) · Kafka · Spark Structured Streaming · HF embeddings · Qdrant + pgvector · LangGraph (RAG agéntico) · FastAPI + SSE · Haiku (solo en el test final) vía LLM Gateway (`llm-gateway`, Python) · MLflow + Langfuse · GCP (Cloud Run + Qdrant Cloud free) · Terraform · Docker Compose
-> **v2 (§14):** verificador NLI de alucinaciones (ONNX, CPU) · `judgekit` + panel de jueces (Gemma 4 31B) · Langfuse datasets/experiments · KFP v2 → **Vertex AI Pipelines** (prueba final) · caché semántica de P0 invalidada por los eventos del outbox · baselines de chunking y embeddings del proyecto multiagente
+> Stack: PostgreSQL (fuente + CDC) · Kafka · Spark Structured Streaming · HF embeddings · Qdrant + pgvector · LangGraph (RAG agéntico) · FastAPI + SSE · LLM con free tier (Gemini/Groq) en el test final vía LLM Gateway (`llm-gateway`, Python) · MLflow + Langfuse · GCP (Cloud Run + Qdrant Cloud free) · Terraform · Docker Compose
+> **v2 (§14):** verificador NLI de alucinaciones (ONNX, CPU) · `judgekit` + panel de jueces (Gemma 4 31B) · Langfuse datasets/experiments · KFP v2 con `kfp.local` (Vertex descartado por costo, §16) · caché semántica de P0 invalidada por los eventos del outbox · baselines de chunking y embeddings del proyecto multiagente
 > **v3 (§15):** BigQuery (free tier) como capa analítica: load jobs + Storage Write API, tablas particionadas, Looker Studio; DuckDB con el mismo SQL en local y en la CI
-> Gasto: **$0 hasta el test final** (mock/Ollama en desarrollo).
+> Gasto: **$0 en todo el proyecto, incluida la prueba final** (mock/Ollama en desarrollo; free trial de GCP + LLM con free tier en M8; §16).
 
 ## Módulos del plan
 | # | Sección | Estado |
@@ -24,6 +24,7 @@
 | 13 | Riesgos y pendientes | ✅ |
 | 14 | **v2 — Absorción de los proyectos del CV** (auditoría de alucinaciones, Vertex AI Pipelines, caché semántica con invalidación por CDC) | ✅ v2 |
 | 15 | **v3 — Analítica con BigQuery** (free tier: load jobs, Storage Write API, Looker Studio; DuckDB en local) | ✅ v3 |
+| 16 | **v4 — Decisiones del grilling** (MVP, $0 total, carrera de la caché, D1–D3) | ✅ v4 |
 
 ## Regla del README
 README progresivo: **contexto teórico, conceptual y macro primero**; en cada componente, el detalle técnico al final. Incluye cómo funciona, los pasos para ejecutarlo y las alternativas de ejecución o despliegue (local primero).
@@ -48,7 +49,7 @@ Un asistente de conocimiento para una **fintech ficticia** (un centro de ayuda c
 3. **Spark Structured Streaming** procesa los cambios en micro-lotes: divide en chunks, calcula embeddings **por lote** y actualiza **Qdrant y pgvector** (inserciones, actualizaciones y **borrados**).
 4. Un **RAG agéntico con LangGraph** recupera en forma híbrida (denso + BM25), evalúa la relevancia, reescribe la consulta si hace falta, responde **con citas** o **se abstiene**.
 5. La respuesta llega **token a token por SSE** (FastAPI), pasando por el **LLM Gateway** propio (`llm-gateway`) con caché semántica.
-6. **Haiku** se usa **solo en la prueba final**. En desarrollo se usan el mock y Ollama ($0).
+6. En la prueba final se usa un **LLM con free tier** (Gemini vía Google AI Studio o Groq) a través del gateway; en desarrollo, el mock y Ollama. Costo total: **$0** (§16).
 7. La API y el gateway se despliegan en **GCP (Cloud Run)** contra **Qdrant Cloud (free)**, con Terraform, **solo durante la prueba final**, y luego se destruyen.
 
 ### 1.3 Por qué Spark aquí (y no Flink)
@@ -70,7 +71,7 @@ Aquí no importan los milisegundos: importa **agrupar** cambios para calcular em
 | Generación | Faithfulness/groundedness, corrección, **precisión de citas** | Faithfulness ≥ 0.9 (juez validado) |
 | Abstención | % de preguntas sin respuesta en la KB que se abstienen correctamente | ≥ 90% |
 | UX | **TTFT** (time-to-first-token) p50/p95, latencia total; en frío y en caliente en Cloud Run | TTFT p95 < 1.5 s en caliente (a validar) |
-| Costo | Costo por respuesta con Haiku; ahorro de la caché semántica (hit rate × costo evitado) | Prueba final completa < US$2 |
+| Costo | Costo por respuesta (tokens × precio de lista, aunque el free tier lo cubra); ahorro de la caché semántica (hit rate × costo evitado) | **US$0 reales** en todo el proyecto |
 | Comparativa | Qdrant vs pgvector: latencia p95, recall frente a búsqueda exacta, filtros | Tabla con conclusiones |
 
 ### 1.6 Alcance
@@ -78,13 +79,13 @@ Aquí no importan los milisegundos: importa **agrupar** cambios para calcular em
 **Fuera:** documentos reales de bancos (la KB es ficticia, sin marcas reales), autenticación de usuarios finales, multi-tenant, fine-tuning del LLM y Spark en la nube (Dataproc cobra; la ingesta es local).
 
 ### 1.7 Frase del CV (plantilla)
-> **Live RAG Platform** · Postgres CDC · Kafka · Spark Structured Streaming · Qdrant/pgvector · LangGraph · FastAPI SSE · Claude Haiku · GCP Cloud Run · Terraform
+> **Live RAG Platform** · Postgres CDC · Kafka · Spark Structured Streaming · Qdrant/pgvector · LangGraph · FastAPI SSE · Gemini/Groq (free tier) · GCP Cloud Run · Terraform
 > Agentic RAG over a live knowledge base: document changes reach the index in **p95 {F} s** via CDC + Spark micro-batch embeddings; hybrid retrieval with cited answers (faithfulness **{G}**, correct abstention **{A}%**), token streaming over SSE (TTFT p95 **{T}** ms), deployed on Cloud Run with Terraform at **{$C} total cost**, with the semantic cache cutting LLM cost **{S}%**.
 
 Versión corta: *"Live RAG: index freshness p95 {F}s, cited answers with {G} faithfulness, deployed on GCP for under ${C}."*
 
 ### 1.8 Narrativa para entrevista (30 s)
-"La mayoría de los RAG indexan una vez y se desactualizan. Construí uno en el que cada cambio en Postgres llega al índice en unos {F} segundos: CDC hacia Kafka y Spark en micro-lotes, porque agrupar maximiza el throughput de embeddings. Manejé borrados y versiones para que no queden chunks viejos. El agente recupera de forma híbrida, cita o se abstiene, y responde por SSE. Desarrollé todo a costo cero con mocks y modelos locales, y solo en la prueba final usé Haiku en Cloud Run, con un costo total de {$C}."
+"La mayoría de los RAG indexan una vez y se desactualizan. Construí uno en el que cada cambio en Postgres llega al índice en unos {F} segundos: CDC hacia Kafka y Spark en micro-lotes, porque agrupar maximiza el throughput de embeddings. Manejé borrados y versiones para que no queden chunks viejos. El agente recupera de forma híbrida, cita o se abstiene, y responde por SSE. Desarrollé todo a costo cero con mocks y modelos locales, y en la prueba final usé un LLM con free tier en Cloud Run, con un costo total de $0."
 
 ### 1.9 Aporte al README
 **Overview**, **The Problem: Stale RAG**, **What This Demonstrates** y **Results** (con placeholders).
@@ -110,7 +111,7 @@ Versión corta: *"Live RAG: index freshness p95 {F}s, cited answers with {G} fai
  │                                                    │            generate(citas) → groundedness check → [abstain]│
  │                                                    ▼                                                            │
  │                                           LLM Gateway (`llm-gateway`, Python): caché semántica · breaker · budget           │
- │                                           proveedores: mock │ ollama (dev) │ claude-haiku-4-5 (prueba final)   │
+ │                                           proveedores: mock │ ollama (dev) │ gemini/groq free (prueba final)   │
  └────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
    Observabilidad: Langfuse Cloud (trazas RAG + costo) · Prometheus/Grafana (frescura, TTFT, cache) · MLflow (evals)
 ```
@@ -154,7 +155,7 @@ Tablas de Postgres: `articles` (fuente), `outbox`, `kb_chunks` (pgvector + `tsve
 ### 2.5 El viaje de una pregunta
 1. `POST /ask/stream` → SSE `event: status {"stage": "retrieving"}`.
 2. Retrieval híbrido (Qdrant: denso + sparse, fusión RRF) con filtro por `locale`.
-3. Evaluación de relevancia de los chunks. Si ninguno es relevante, se reescribe la consulta (máx. 2 veces) o se pasa a la abstención.
+3. Evaluación de relevancia de los chunks. Si ninguno es relevante, se reescribe la consulta (1 vez por defecto, configurable; §16) o se pasa a la abstención.
 4. Generación con citas `[1]`, `[2]` → `event: token` (streaming) → `event: citations`.
 5. Revisión de groundedness. Si falla, se reemplaza por una abstención (o se avisa al cliente con `event: retract`).
 6. `event: done` con el uso de tokens, el costo, si hubo cache hit y el `trace_id` de Langfuse.
@@ -205,7 +206,7 @@ Qdrant con una colección de vectores **denso + sparse (BM25)**. pgvector con í
 ### 3.7 Agente RAG con LangGraph (`packages/ragcore/src/ragcore/application/`) — detalle en §5
 
 ### 3.8 LLM Gateway (`llm-gateway`, proyecto P0 en Python)
-Proveedores `mock` (stream de tokens determinista para tests), `ollama` (Qwen3 1.7B o Gemma 3 1B en dev) y `anthropic` con **`claude-haiku-4-5`** **solo** en la prueba final. Además aporta la **caché semántica** (se mide su hit rate y el ahorro), el circuit breaker con fallback a Ollama en local y el **tope de presupuesto** (§7).
+Proveedores `mock` (stream de tokens determinista para tests), `ollama` (Qwen3 1.7B o Gemma 3 1B en dev) y un proveedor con **free tier** (Google AI Studio o Groq) en la prueba final; `anthropic` (Haiku) queda configurado pero sin uso (§16). Además aporta la **caché semántica** (se mide su hit rate y el ahorro), el circuit breaker con fallback a Ollama en local y el **tope de presupuesto** (§7).
 
 ### 3.9 Observabilidad (§8), evaluación (§6) e infraestructura en GCP (§10)
 
@@ -235,7 +236,7 @@ readStream(kafka: kb-changes) → parse JSON (inválidos → dlq)
      1. Deduplicar por doc_id quedándose con la mayor doc_version   (varias ediciones en 2 s = 1 sola indexación)
      2. Comparar con la versión indexada (lookup de un estado ligero en Postgres) → descartar las viejas
      3. Deletes → borrar los puntos por filtro doc_id en Qdrant + DELETE en pgvector
-     4. Upserts → chunking (por encabezados de Markdown, ~300–500 tokens, solapamiento de ~50)
+     4. Upserts → chunking (por encabezados de Markdown, máx. 1,800 caracteres ≈ 450 tokens, sin solapamiento; M3 lo compara con baselines)
                 → embeddings EN LOTE (ONNX int8, lotes de 64)
                 → BM25/sparse
                 → upsert en Qdrant + upsert en pgvector (IDs deterministas, ADR-2)
@@ -252,7 +253,7 @@ Dividido por estructura (encabezados de Markdown) antes que por tamaño. Cada ch
 `make reindex` recorre `articles` y emite todos los eventos al topic, con el **mismo** camino que los cambios en vivo. Sirve cuando cambia el modelo de embeddings o el chunking: se indexa en una **colección nueva** (`kb_v2`) y se cambia el alias de Qdrant cuando termina (*blue/green* de índices, sin downtime).
 
 ### 4.5 Probe de frescura
-Un proceso inserta cada 30 s un artículo marcador con un token único (`FRESHNESS-<uuid>`) y mide cuánto tarda en aparecer en **una búsqueda real** contra cada índice. Así se obtiene el p50/p95 de frescura de punta a punta, que es la cifra del CV. También se reportan los tramos: commit → topic, topic → Spark, Spark → índice.
+Un proceso inserta cada 30 s un artículo marcador con un token único (`FRESHNESS-<uuid>`) y mide cuánto tarda en aparecer en **una búsqueda real** contra cada índice. Así se obtiene el p50/p95 de frescura de punta a punta, que es la cifra del CV. También se reportan los tramos: commit → topic, topic → Spark, Spark → índice. Cada medición se guarda en la tabla `freshness_events` de Postgres (§16), que lee el mismo SQL de `analytics/sql/`.
 
 ### 4.6 Aporte al README
 **Live Ingestion** (los 4 casos, outbox vs Debezium, foreachBatch, versiones y borrados, blue/green) y **Measuring Freshness**.
@@ -280,7 +281,7 @@ Conclusión esperada (a confirmar con datos): con una KB pequeña, **pgvector es
 
 ### 5.3 El grafo de LangGraph
 ```
-          ┌──────────► rewrite_query ──┐ (máx. 2)
+          ┌──────────► rewrite_query ──┐ (máx. 1, configurable)
           │                            ▼
 start → retrieve ──► grade_docs ──► ¿alguno relevante? ──no──► abstain ──► end
                          │ sí
@@ -291,7 +292,7 @@ start → retrieve ──► grade_docs ──► ¿alguno relevante? ──no�
 ```
 - **`grade_docs`:** una sola llamada que puntúa los k chunks en lote (no una llamada por chunk, por costo).
 - **`generate`:** prompt con los chunks numerados. Instrucción: responder **solo** con ellos, citar `[n]` y decir explícitamente si falta información. El idioma de la respuesta es el de la pregunta.
-- **`check_groundedness`:** verifica que cada afirmación tenga una cita que la respalde. En dev usa el LLM local; en la prueba final, Haiku. Se puede apagar por configuración para medir su costo y beneficio.
+- **`check_groundedness`:** verifica que cada afirmación tenga una cita que la respalde. Usa el **verificador NLI en ONNX/CPU** (~100 ms, $0) por afirmación, dentro del MVP (§16). Se puede apagar por configuración para medir su costo y beneficio.
 - **Respuesta con fecha:** siempre incluye "información actualizada al {updated_at}" según los documentos citados. Así la frescura es visible para el usuario.
 
 ### 5.4 SSE (streaming de tokens)
@@ -309,7 +310,7 @@ start → retrieve ──► grade_docs ──► ¿alguno relevante? ──no�
 - Cancelación al desconectarse el cliente.
 - En Cloud Run, verificar el timeout de request y que no haya buffering (curso C5).
 
-**Trade-off documentado:** al hacer streaming, el usuario ve el texto **antes** de que pase la revisión de groundedness. Por eso existe `retract`. La alternativa sin streaming (verificar primero) sube el TTFT. Se miden las dos y se elige con datos.
+**Trade-off documentado:** al hacer streaming, el usuario ve el texto **antes** de que pase la revisión de groundedness. Por eso existe `retract`. La alternativa sin streaming (verificar primero) sube el TTFT. Se miden las dos y se elige con datos. **D2 resuelta (§16, ADR-0005):** streaming + `retract` por defecto; si la tasa de `retract` supera ~2%, se pasa a verificar primero.
 
 ### 5.5 Aporte al README
 **Hybrid Retrieval**, **Qdrant vs pgvector**, **The Agentic RAG Graph**, **Streaming with SSE** y **Why the System Abstains**.
@@ -344,12 +345,13 @@ Cada pregunta tiene: los `doc_id` y chunks relevantes (ground truth de retrieval
 ### 6.3 Juez
 - En **dev**, un juez local de otra familia (Gemma 3 4B), corrido por separado (VRAM), igual que en P2.
 - **Validación con humanos:** 60 respuestas etiquetadas a mano y el kappa juez↔humano. Si es bajo, el juez solo da señales y no conclusiones.
-- En la **prueba final**, opcionalmente **Haiku como juez** sobre un subconjunto pequeño (centavos), comparado con el juez local, para medir cuánto difieren.
+- **Umbral:** el juez cuenta para las conclusiones solo si kappa ≥ 0.6 (fijado antes de medir, §16).
+- En la **prueba final**, opcionalmente un juez con free tier (Gemini) sobre un subconjunto, comparado con el juez local.
 
 ### 6.4 Ejecución y compuertas
 - `make eval` (CI): **solo retrieval** (no necesita LLM) + generación con `mock` (valida la forma: que haya citas, que funcione el formato de abstención). Falla si la Recall@5 cae más de 2 puntos.
 - `make eval-full` (local, $0): todo, con Ollama y el juez local.
-- `make eval-final` (**prueba final**, el único que gasta): el set completo con Haiku, con tope de presupuesto (§7).
+- `make eval-final` (**prueba final**, el único que usa un LLM en la nube): el set completo con el LLM de free tier; el tope de presupuesto del gateway queda como red de seguridad (§7).
 - Todo se registra en **MLflow** (corridas comparables) y en **Langfuse** (traza por pregunta, *datasets*).
 
 ### 6.5 Tabla de resultados (plantilla)
@@ -358,7 +360,7 @@ Cada pregunta tiene: los `doc_id` y chunks relevantes (ground truth de retrieval
 | Denso + Qwen3 1.7B (local) | | | | | | | $0 |
 | Híbrido + Qwen3 1.7B (local) | | | | | | | $0 |
 | Híbrido + agente + Qwen3 (local) | | | | | | | $0 |
-| **Híbrido + agente + Haiku (Cloud Run)** | | | | | | | ${c} |
+| **Híbrido + agente + LLM free tier (Cloud Run)** | | | | | | | $0 |
 
 ### 6.6 Aporte al README
 **Evaluation Harness**, **Results** y **Judge Validation**.
@@ -377,17 +379,17 @@ Cada pregunta tiene: los `doc_id` y chunks relevantes (ground truth de retrieval
 | Capa | Control |
 |---|---|
 | Anthropic Console | Límite de gasto mensual de la cuenta (lo configura el usuario) |
-| **Gateway** | Tope duro por corrida (`BUDGET_USD=3`): al alcanzarlo, rechaza las llamadas a Anthropic y pasa al fallback |
+| **Gateway** | Tope duro por corrida (`BUDGET_USD=3`): al alcanzarlo, rechaza las llamadas pagas y pasa al fallback (red de seguridad: el proveedor de M8 es gratis) |
 | Eval | Set cerrado (~200 preguntas), sin bucles abiertos; `max_tokens` acotado |
-| Agente | Máximo 2 reescrituras; `grade_docs` en lote; groundedness configurable |
+| Agente | Máximo 1 reescritura (configurable); `grade_docs` en lote; groundedness configurable |
 | Caché semántica | Evita pagar dos veces la misma pregunta (se mide) |
 | GCP | Cloud Run con `min-instances=0` y `max-instances=2`; sin Cloud SQL ni Dataproc; `terraform destroy` al terminar |
 
 ### 7.3 Estimación de la prueba final (a recalcular con precios vigentes)
-- **LLM:** ~200 preguntas × ~2–3 llamadas (grade + generate + check) × ~2k tokens de entrada y ~300 de salida ≈ 1.2 M tokens de entrada + 0.18 M de salida. Con un precio de referencia de Haiku 4.5 (~US$1 / MTok de entrada, ~US$5 / MTok de salida; **verificar**), son **≈ US$2 o menos**. El juez Haiku opcional sobre 50 respuestas suma centavos.
-- **GCP:** Cloud Run dentro del free tier mensual (requests, vCPU-s y GiB-s), Artifact Registry (pocos cientos de MB), Secret Manager (2–3 secretos) y Cloud Logging dentro de la cuota gratuita. **≈ US$0–1** si se destruye el mismo día.
+- **LLM:** ~200 preguntas × ~2–3 llamadas (grade + generate + check) × ~2k tokens de entrada y ~300 de salida ≈ 1.2 M tokens de entrada + 0.18 M de salida. Con un precio de referencia de Haiku 4.5 (~US$1 / MTok de entrada, ~US$5 / MTok de salida; **verificar**), costaría ≈ US$2 con Haiku; **con el proveedor de free tier (Gemini o Groq) cuesta US$0** (§16). Hay que respetar sus límites de requests por minuto: correr con concurrencia baja. El free tier de AI Studio puede usar los prompts para entrenar; con una KB ficticia no importa.
+- **GCP:** Cloud Run dentro del free tier mensual (requests, vCPU-s y GiB-s), Artifact Registry (pocos cientos de MB), Secret Manager (2–3 secretos) y Cloud Logging dentro de la cuota gratuita. **US$0**: la prueba corre dentro del **free trial** (cuenta creada justo antes de M7), con imágenes de menos de 250 MB cada una, borradas en el `destroy` (Artifact Registry da 0.5 GB gratis).
 - **Qdrant Cloud free tier:** $0 (verificar las condiciones vigentes del cluster gratuito, como la suspensión por inactividad).
-- **Total esperado: < US$3.** Se reporta el costo **real** en el README.
+- **Total esperado: US$0.** Se reporta el costo **real** en el README.
 
 ### 7.4 Aporte al README
 **Cost Engineering** (cómo se desarrolló a $0 y el costo real de la prueba final). Conecta con el curso `09/41 - FinOps for ML` del vault.
@@ -459,7 +461,7 @@ make freshness-demo                  # cambia una comisión y muestra cuándo la
 1. `terraform apply` (región `us-central1`, verificar la elegibilidad del free tier).
 2. Build y push de las imágenes → deploy de las revisiones.
 3. La ingesta local apunta a Qdrant Cloud → `make reindex` → demo de frescura **local → cloud**.
-4. `make eval-final` contra la URL de Cloud Run, con Haiku y el presupuesto del gateway.
+4. `make eval-final` contra la URL de Cloud Run, con el LLM de free tier y el presupuesto del gateway.
 5. Mediciones de **cold start vs warm** (TTFT) y capturas para el README.
 6. Exportar resultados y costos → **`terraform destroy`** → verificar en la consola que no quede nada.
 
@@ -539,13 +541,13 @@ live-rag-platform/
 | **M6 · Observabilidad + caché** | Métricas, dashboards K1–K3, alertas, medición de la caché semántica | La demo de frescura se ve en K1; hit rate y ahorro calculados | Observability, Cost Engineering (parte local) | C6 | M |
 | **M6b · Analítica** (§15) | Exporter Postgres → Parquet → BigQuery, Storage Write API para frescura, dataset en Terraform, SQL de análisis, Looker Studio | SQL probado con DuckDB en la CI; dashboard con frescura, costo y gaps; bytes del mes < 1% del free tier | Analytics with BigQuery | — | M |
 | **M7 · Listo para la nube** | Dockerfiles de producción, Terraform completo, secretos, alerta de presupuesto, checklist de la prueba final, simulacro con `mock` **local** | `terraform plan` limpio; checklist revisado; **$0 gastado** | Deploying to GCP (borrador) | — | M |
-| **M8 · 💸 PRUEBA FINAL** | `apply` → deploy → reindex a Qdrant Cloud → `eval-final` con Haiku → cold/warm → **`destroy`** | Resultados con Haiku; **costo real < US$3**; consola de GCP sin recursos activos (captura) | Results finales, Cost Engineering, Deploying to GCP | — | S |
+| **M8 · 💸 PRUEBA FINAL** | `apply` → deploy → reindex a Qdrant Cloud → `eval-final` con LLM free tier → cold/warm → **`destroy`** | Resultados en la nube; **costo real US$0** (free trial); se permite 1 reintento (D3); consola de GCP sin recursos activos (captura) | Results finales, Cost Engineering, Deploying to GCP | — | S |
 | **M9 · Pulido y publicación** | README completo, GIF de frescura, integración con P2, `v1.0` | Una persona ajena lo corre local desde el README | Todo | — | M |
 | M10 · `⏳ 16GB` | Debezium, Langfuse self-hosted, bge-m3 + reranker en GPU | Resultados `v1.1` (outbox vs Debezium) | Results | — | M |
 
-**MVP para el CV:** M0 → M5 + M8 (frescura, calidad y la prueba final en la nube).
+**MVP para el CV:** M0 → M5 + M8 (frescura, calidad y la prueba final en la nube). v2 y v3 son extras posteriores, salvo el verificador NLI, que entra en M5 (§16).
 **Orden de recorte:** reranker → groundedness check (se mide sin él) → K3 (el costo se lee de Langfuse) → demo pública permanente.
-**Puntos de decisión:** D1 (M2): ¿Spark en Docker sobre Windows es estable o se usa Spark nativo con `uv`? · D2 (M4): ¿streaming con `retract` o verificar antes de mostrar? · D3 (M7): ¿se repite M8 si algo falla, dentro del mismo presupuesto?
+**Puntos de decisión:** D1 (M2): ¿Spark en Docker sobre Windows es estable o se usa Spark nativo con `uv`? · D2 (M4): ¿streaming con `retract` o verificar antes de mostrar? · D3 (M7): ¿se repite M8 si algo falla, dentro del mismo presupuesto? → **Resueltas en §16.**
 
 ---
 
@@ -561,12 +563,12 @@ live-rag-platform/
 | **R5** | Cambian las condiciones del free tier de GCP o de Qdrant Cloud | Media | Bajo | Verificar justo antes de M8; el costo esperado sin free tier sigue siendo de pocos dólares |
 | **R6** | Proxies o Cloud Run hacen buffering del SSE o cortan streams largos | Media | Medio | Heartbeats, encabezados, timeout de Cloud Run; probado en M8 con evidencia |
 | **R7** | El cold start de Cloud Run (Python + modelo ONNX) arruina el TTFT | Alta | Bajo | Se reporta frío vs caliente por separado; imagen ligera; modelo int8 pequeño; `min-instances=1` solo documentado (cuesta) |
-| **R8** | Sesgo o debilidad del juez local | Media | Medio | Validación con humanos + comparación opcional con el juez Haiku en M8 |
+| **R8** | Sesgo o debilidad del juez local | Media | Medio | Validación con humanos + kappa ≥ 0.6 + comparación opcional con un juez de free tier en M8 |
 | **R9** | Dependencia de `llm-gateway` (proveedor Anthropic, streaming, presupuesto): sus hitos M3–M7 deben estar listos antes de la prueba final | Media | Alto | Verificar en M0 qué soporta; si falta el tope de presupuesto o el streaming, se agregan al gateway (mejora también tu proyecto del CV) |
 | **R10** | Scope creep (es el proyecto más amplio) | Alta | Alto | MVP M0–M5 + M8; orden de recorte |
 
 ### 13.2 Verificar al implementar
-Precios vigentes de Haiku 4.5 · free tier de Cloud Run y región · condiciones de Qdrant Cloud free · timeout máximo de request y SSE en Cloud Run · disponibilidad de un modelo e5 multilingüe pequeño con export a ONNX (o soporte en FastEmbed) · versión del conector Kafka de Spark compatible con la versión de Spark · provider de Terraform para Qdrant Cloud (si no existe, se crea a mano y se documenta).
+Condiciones vigentes del free trial de GCP y de los free tiers de Gemini y Groq · free tier de Cloud Run y región · condiciones de Qdrant Cloud free · timeout máximo de request y SSE en Cloud Run · disponibilidad de un modelo e5 multilingüe pequeño con export a ONNX (o soporte en FastEmbed) · versión del conector Kafka de Spark compatible con la versión de Spark · provider de Terraform para Qdrant Cloud (si no existe, se crea a mano y se documenta).
 
 ### 13.3 Pendientes `⏳ 16GB`
 Debezium (Server o Connect) en lugar del outbox, con la comparación outbox vs CDC por WAL · Langfuse self-hosted · bge-m3 + reranker en GPU · todos los perfiles simultáneos con P2.
@@ -588,10 +590,10 @@ Debezium (Server o Connect) en lugar del outbox, con la comparación outbox vs C
 |---|---|---|---|
 | Evaluation Suite | **Auditoría de alucinaciones** | Faithfulness **a nivel de afirmación**: la respuesta se divide en afirmaciones y cada una se verifica contra los chunks citados con dos verificadores independientes: (1) un **modelo NLI pequeño en CPU** (clasificador de alucinaciones tipo HHEM o un cross-encoder NLI, en ONNX) y (2) el juez LLM de `judgekit`. Métricas: `hallucination_rate`, `unsupported_claim_rate` y precisión de citas. El nodo `check_groundedness` del grafo usa el verificador NLI en línea (barato) y el juez solo en evaluación | M5 |
 | Evaluation Suite | **Vertex AI Pipelines** (reentrenar o re-promptear al degradarse) | Pipeline KFP v2 `rag-quality-loop`: evaluar con `judgekit` → si cae la faithfulness o la Recall@5 → **reindex blue/green** con otra configuración de chunking o **variante de prompt** → evaluar el candidato → compuerta → promover. Corre local con `kfp.local` en desarrollo y **se ejecuta una vez en Vertex AI Pipelines durante la prueba final (M8)**, junto con el del P2 compilado (mismo YAML) | M7, M8 |
-| Evaluation Suite | Gemma 4 31B *golden evaluator* | Panel de jueces en la prueba final: juez local (Gemma 3 4B), **Gemma 4 31B** (`judge_golden`, free tier) y Haiku (`smart_paid`, centavos), comparados contra las 60 etiquetas humanas | M5, M8 |
+| Evaluation Suite | Gemma 4 31B *golden evaluator* | Panel de jueces en la prueba final: juez local (Gemma 3 4B), **Gemma 4 31B** (`judge_golden`, free tier) (Haiku `smart_paid` descartado por costo, §16), comparados contra las 60 etiquetas humanas | M5, M8 |
 | Evaluation Suite | asyncio, Pandas, HF Evaluate, token matching | Vía `judgekit`: exact match y F1 de tokens contra la respuesta de referencia, IDs de cita, reportes Pandas por tipo de pregunta (factual, multi-hop, sin respuesta, frescura) | M5 |
 | Evaluation Suite | Langfuse | Datasets (las ~200 preguntas), experiments por configuración de §6.5, scores por traza, prompt management del generador | M5 |
-| Go Edge Gateway | **Caché semántica + invalidación** | P3 es el mayor cliente de la caché semántica de P0 (FAQ con distribución Zipf). Cada respuesta se guarda con `X-Cache-Tags` = los `doc_id` citados. El **relay del outbox** también avisa al gateway (`POST /admin/cache/invalidate` o el consumidor de `kb-changes` de P0), así que **un cambio en la KB invalida las respuestas cacheadas que lo citaban**. El probe de frescura (§4.5) mide además el tiempo hasta que la caché deja de servir el valor viejo | M6 |
+| Go Edge Gateway | **Caché semántica + invalidación** | P3 es el mayor cliente de la caché semántica de P0 (FAQ con distribución Zipf). Cada respuesta se guarda con `X-Cache-Tags` = los `doc_id` citados. **Spark avisa al gateway después de escribir los índices** (`POST /admin/cache/invalidate` vía el puerto `CacheInvalidator`; ADR-0003). No lo hace el relay: invalidaría ~4 s antes de que cambie el índice, y una pregunta en esa ventana volvería a cachear el valor viejo, así que **un cambio en la KB invalida las respuestas cacheadas que lo citaban**. El probe de frescura (§4.5) mide además el tiempo hasta que la caché deja de servir el valor viejo | M6 |
 | Go Edge Gateway | Circuit breaker, fallback local, headers de diagnóstico | Heredados vía P0; la UI de P3 muestra `X-Cache-Layer` y `X-Provider` en cada respuesta | M4 |
 | Multi-Agent Research | `RecursiveCharacterTextSplitter` (512/64) | **Baseline de chunking** frente al chunking por estructura de §4.3, y frente a **encabezados contextuales** (título + ruta de encabezados + resumen determinista del artículo antepuesto a cada chunk). Comparados en Recall@5 y faithfulness | M3 |
 | Multi-Agent Research | `bge-small-en-v1.5` (384d) | Segundo embedder en el experimento de embeddings: e5-small multilingüe (por defecto) vs bge-small (inglés) vs bge-m3 (`⏳ 16GB`), por idioma de la pregunta | M3 |
@@ -599,8 +601,8 @@ Debezium (Server o Connect) en lugar del outbox, con la comparación outbox vs C
 | Multi-Agent Research | "Evidencia insuficiente" y *fail-closed* | Ya presentes (abstención y `retract`); se agregan como requisitos EARS en el README con su test | M5 |
 
 ### 14.2 Cambios en la prueba final (M8)
-- Se suma **una corrida de Vertex AI Pipelines** (`rag-quality-loop`) contra el despliegue en Cloud Run. El costo de Vertex Pipelines es por corrida más el cómputo de sus componentes: se presupuesta en centavos dentro del tope total de **US$3** y se destruye todo con Terraform al final (agregar el bucket de artefactos del pipeline al `destroy`).
-- La caché semántica se mide en la nube: hit rate y ahorro reales con Haiku.
+- ~~Una corrida de Vertex AI Pipelines~~ → **descartada por costo (§16):** Vertex no tiene free tier; `rag-quality-loop` corre solo en local con `kfp.local`.
+- La caché semántica se mide en la nube: hit rate y ahorro reales con el LLM de free tier.
 
 ### 14.3 Hitos ampliados
 | Hito | Cambio |
@@ -608,11 +610,11 @@ Debezium (Server o Connect) en lugar del outbox, con la comparación outbox vs C
 | M3 | + baseline `RecursiveCharacterTextSplitter` 512/64, encabezados contextuales, bge-small |
 | M5 | + verificador NLI en CPU, `judgekit`, panel de jueces, Langfuse datasets/experiments, MLflow saneado |
 | M6 | + invalidación por tags conectada al outbox; frescura de la caché medida |
-| M7 | + `rag-quality-loop` compilado y probado con `kfp.local`; recursos de Vertex en Terraform |
-| M8 | + una corrida en Vertex AI Pipelines; `judge_golden` y Haiku como jueces del subset |
+| M7 | + `rag-quality-loop` compilado y probado con `kfp.local` |
+| M8 | + `judge_golden` (Gemma 4 31B, free tier) como juez del subset; sin Vertex AI Pipelines (§16) |
 
 ### 14.4 Frase del CV (agregado)
-> … claim-level hallucination auditing (NLI + LLM judge panel incl. Gemma 4 31B; **{h}% unsupported claims**), a KFP quality loop executed on **Vertex AI Pipelines**, and a semantic cache invalidated by CDC events so cached answers never outlive the knowledge base (**{s}% cost saved**).
+> … claim-level hallucination auditing (NLI + LLM judge panel incl. Gemma 4 31B; **{h}% unsupported claims**), a KFP quality loop (run locally with `kfp.local`), and a semantic cache invalidated by CDC events so cached answers never outlive the knowledge base (**{s}% cost saved**).
 
 
 ---
@@ -671,3 +673,60 @@ make eval / eval-full ──(resultados por pregunta)──► load job ──�
 | **M6b · Analítica** (después de M6) | Exporter Postgres → Parquet → BigQuery, Storage Write API para frescura, dataset en Terraform, SQL de análisis con DuckDB en la CI, dashboard en Looker Studio | Las consultas pasan en DuckDB en la CI; con BigQuery, el dashboard muestra frescura, costo y gaps; bytes procesados del mes < 1% del free tier | M |
 
 > … with an analytics layer on **BigQuery** (load jobs + Storage Write API, partitioned tables, Looker Studio) tracking freshness, cost per answer and knowledge-base gaps — within the free tier.
+
+
+---
+
+## 16. v4 — Decisiones del grilling (2026-11-06)
+
+> Revisión componente por componente. Donde esta sección contradice a una anterior, **manda esta**. Las secciones anteriores ya se corrigieron en las líneas afectadas.
+
+### 16.1 Alcance
+- **MVP = M0 → M5 + M8.** v2 (§14) y v3 (§15) son extras posteriores. **Excepción:** el verificador NLI de §14 entra en M5, porque reemplaza una llamada paga al LLM.
+- **Costo total: US$0**, incluida la prueba final (§16.6).
+
+### 16.2 Ingesta
+| Tema | Decisión | Por qué |
+|---|---|---|
+| KB | Sintética desde la ficha de producto, difícil a propósito (solapamientos, versiones que se contradicen, preguntas sin respuesta) | La verdad controlada permite medir |
+| CDC | Outbox + Redpanda; Debezium en `⏳ 16GB` | Los dos producen el mismo `KBChange` |
+| Motor | Spark Structured Streaming; `foreachBatch` fino sobre una función pura (ADR-0002) | Checkpoints y micro-lotes; cambiar de motor es barato si falla en Windows |
+| D1 | Sigue abierta hasta M2. Plan B: Spark nativo o consumidor Python | Depende de la estabilidad real en Windows |
+| Chunking | Por encabezados, máx. 1,800 caracteres, **sin solapamiento**; M3 lo compara con los baselines de §14 | Los artículos de ayuda tienen secciones cortas |
+| Embeddings | e5-small multilingüe en ONNX int8 en CPU; bge-small y bge-m3 como experimentos de M3 | $0 y el mismo modelo en ingesta y consulta |
+| Índices | Qdrant + pgvector en local; solo Qdrant en la nube | Comparación medida (ADR-4) |
+| Orden de escritura | Upsert primero, después borrar los chunks sobrantes | El artículo nunca desaparece; la mezcla de versiones dura milisegundos |
+| Versiones | `doc_version` **nunca baja**, ni siquiera al borrar y restaurar un artículo; la Admin API lo garantiza con un test (M1) | Una versión menor se descarta como "vieja" |
+
+### 16.3 Retrieval y agente
+| Tema | Decisión | Por qué |
+|---|---|---|
+| BM25 en pgvector | `tsvector` con config `spanish`/`english` según `locale` (`init.sql`) | `simple` no reduce a la raíz: "comisiones" no encontraba "comisión" |
+| Reranker | Medido en M3, **apagado por defecto** | Primero en el orden de recorte |
+| `grade_docs` | LLM en lote por defecto; umbral de puntaje como alternativa configurable; se mide el TTFT de cada una | El grading es la parte más grande del TTFT |
+| Reescrituras | **Máx. 1** por defecto (configurable); se sube a 2 solo si la evaluación muestra que rescata preguntas | Las preguntas sin respuesta siempre agotan los reintentos |
+
+### 16.4 Respuesta
+| Tema | Decisión | Por qué |
+|---|---|---|
+| Citas | Por chunk en el prompt y en la verificación; la UI agrupa por artículo | La verificación necesita el chunk exacto |
+| Groundedness | Verificador **NLI en ONNX/CPU** por afirmación, dentro del MVP | ~100 ms, $0; reemplaza la tercera llamada al LLM |
+| D2 | Streaming + `retract` por defecto; si la tasa de `retract` supera ~2%, se verifica antes de mostrar (ADR-0005) | TTFT bajo, con un límite medido al riesgo |
+| Caché semántica | **Apagada en el MVP.** En M6 se enciende y **Spark invalida después de escribir los índices** (ADR-0003) | Invalidar desde el relay deja una carrera que vuelve a cachear el valor viejo |
+
+### 16.5 Prueba
+| Tema | Decisión | Por qué |
+|---|---|---|
+| Set de evaluación | ~40 preguntas escritas a mano como un usuario real (20%) + el resto generadas y revisadas; métricas separadas por origen | Detecta el sesgo de un set generado por el mismo LLM que la KB |
+| Juez | Gemma 3 4B; cuenta para conclusiones solo si **kappa ≥ 0.6** contra 60 etiquetas humanas | Umbral fijado antes de medir |
+| Observabilidad del MVP | El probe escribe en `freshness_events` (Postgres) + trazas en Langfuse; Prometheus/Grafana en M6 | Reutiliza el SQL de `analytics/sql/` (DuckDB hoy, BigQuery en v3) |
+
+### 16.6 Nube a US$0 (ADR-0004)
+| Tema | Decisión | Por qué |
+|---|---|---|
+| Cuenta de GCP | Se crea **justo antes de M7**; M7–M8 corren dentro del **free trial**, más la alerta de presupuesto | En el free trial GCP no cobra sin que actualices la cuenta a paga; la alerta sola no detiene el gasto |
+| LLM de la prueba final | Proveedor con **free tier** (Gemini vía Google AI Studio o Groq) a través del gateway; **sin Haiku** | US$0 sin cambiar código (ADR-6) |
+| Artifact Registry | Imágenes de menos de 250 MB cada una, borradas en el `destroy` | El free tier es de 0.5 GB |
+| Vertex AI Pipelines | **Descartado**; `rag-quality-loop` corre solo con `kfp.local` | Vertex no tiene free tier |
+| D3 | Se permite **1 reintento** de M8, con `destroy` entre intentos | Un error de configuración la primera vez es probable |
+| Verificar antes de M7 | Condiciones vigentes del free trial, del free tier de Cloud Run (región `us-central1`), de Gemini/Groq y de Qdrant Cloud | Riesgo R5 |
