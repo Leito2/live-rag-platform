@@ -19,3 +19,14 @@ jobs:
         run: uv run ruff check .
       - name: Test
         run: uv run pytest -q
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Validate (no apply, no credentials)
+        working-directory: infra/gcp
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate

@@ -55,6 +55,7 @@ def total_ram_gb() -> float | None:
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows consoles default to cp1252
     print(f"Doctor for {Path.cwd().name} — {platform.system()} {platform.release()}\n")
 
     version = platform.python_version()
