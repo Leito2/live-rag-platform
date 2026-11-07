@@ -151,6 +151,16 @@ def test_dense_mode_ignores_the_text_and_lexical_mode_ignores_the_vector(index):
     assert ids(lexical) == [("b", 0)]  # only chunks that share a term with the text come back
 
 
+def test_lexical_search_matches_a_question_that_shares_only_some_of_its_words(index):
+    index.upsert([chunk("a", text="límite diario de retiro en cajero 800"),
+                  chunk("b", text="plazo de entrega")])
+    question = "¿Cuál es el límite diario de retiro con la tarjeta en el extranjero?"
+
+    hits = index.search(SearchQuery(text=question, vector=vec("x"), k=3, locale="es", mode="lexical"))
+
+    assert ids(hits)[:1] == [("a", 0)]
+
+
 def event(doc_id, version, body="## Fees\nfee text\n\n## Limits\nlimit text\n", op="upsert"):
     return KBChange(event_id=f"{doc_id}#v{version}", op=op, doc_id=doc_id, doc_version=version,
                     title="Title", body_md="" if op == "delete" else body, locale="es", product="p",

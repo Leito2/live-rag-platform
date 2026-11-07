@@ -77,7 +77,66 @@ laptop): **p50 1.8 s, p95 ~2.1 s** for both Qdrant and pgvector, from the Admin 
 The very first probe after a cold start took 48 s (JVM and model start-up), which is why the demo reports
 the steady state and keeps the cold start as a separate number.
 
-## Part IV — Retrieval & Generation · Part V — Proof
+## Part IV — Retrieval & Generation
+
+### Hybrid retrieval
+
+**Concept.** A vector search finds text that *means* the same thing, even with different words. A keyword
+search (BM25) finds the exact words, which is what you need for a figure, a plan name or a code. Each one
+fails where the other works, so the platform runs both and merges the two rankings with **Reciprocal Rank
+Fusion (RRF)**: a chunk that ranks high in either list rises, and a chunk that ranks high in both wins.
+
+**Measured.** 476 questions generated from the product sheet (Spanish and English), each with the set of
+articles that state the answer: plain questions, colloquial ones with typos, and exact-term ones such as
+`Transferencias USD 5.000`. Recall@5 is the share of those articles found in the top 5 chunks; Hit@5 is
+whether at least one was.
+
+| Question kind | Dense only | Keyword only | Hybrid (RRF) |
+|---|---|---|---|
+| Plain | 0.90 | 0.97–1.00 | 0.97–0.98 |
+| Colloquial + typos | 0.90 | 0.79–0.88 | **0.93–0.94** |
+| Exact terms (figures) | 0.72 | 0.77–0.999 | **0.85–0.92** |
+
+Dense search is the weak one on exact figures (0.72), keyword search loses on typos, and the hybrid is the
+only configuration that is good on all three kinds. A caveat on the keyword numbers: the synthetic KB is
+friendly to keywords because its questions reuse the article wording, so real traffic would favour dense
+search more. The numbers are for comparing configurations, not a promise about production.
+
+The optional **reranker** (a cross-encoder that re-scores the top 20 candidates) has its port and its place
+in the `retrieve()` use case, and is off by default; no model is wired yet.
+
+### Qdrant vs pgvector
+
+Same 660 chunks, same e5 vectors, same questions (`make eval-retrieval`; 8 GB laptop, CPU, 476 queries):
+
+| Store | Mode | Recall@5 | Hit@5 | MRR | nDCG@10 | search p50 | search p95 |
+|---|---|---|---|---|---|---|---|
+| Qdrant | dense | 0.839 | 0.996 | 0.963 | 0.830 | 8.5 ms | 27.4 ms |
+| Qdrant | keyword | 0.846 | 0.989 | 0.920 | 0.826 | 7.7 ms | 26.4 ms |
+| Qdrant | hybrid | 0.922 | 1.000 | 0.979 | 0.900 | 9.7 ms | 28.6 ms |
+| pgvector | dense | 0.839 | 0.996 | 0.963 | 0.830 | 2.5 ms | 5.2 ms |
+| pgvector | keyword | 0.960 | 0.992 | 0.971 | 0.936 | 7.3 ms | 13.6 ms |
+| pgvector | hybrid | 0.944 | 0.998 | 0.978 | 0.917 | 10.2 ms | 18.6 ms |
+
+What the comparison taught:
+- **Dense results are identical** (0.839 on both): the vectors and the cosine distance are the same, which
+  confirms the two indexes hold the same data.
+- **pgvector's keyword side wins here** because Postgres stems words (`transferencias` matches
+  `transferencia`) and the Qdrant sparse vector we send does not. The fix would be a stemmer on our side.
+- **A real bug found by measuring:** the first pgvector keyword run scored 0.51, because the query required
+  *every* word of the question to appear in a chunk. Joining the terms with OR took it to 0.96. A second
+  one: opening a database connection per search made pgvector look 10× slower than it is; the adapter now
+  keeps one read connection per thread.
+- At 660 chunks both stores answer in single-digit milliseconds; the choice is not about speed at this size.
+  Qdrant brings filtering and fusion server-side and scales out; pgvector keeps the data in the same
+  transaction as the articles. The latency numbers will say more once the KB is 100× larger.
+
+**The retrieval gate.** `make eval` runs in CI with no Docker and no model: it indexes the KB into an
+in-memory BM25 index and fails if keyword Recall@5 drops more than 2 points below `eval/baseline.json`.
+It catches regressions in chunking, tokenization and the generator. The dense and hybrid numbers above
+need the real stack, so they are produced locally.
+
+## Part V — Proof
 ## Part VI — Run It Yourself
 
 ```bash
@@ -89,6 +148,8 @@ make up PROFILE=ingest              # Postgres+pgvector, Qdrant, Redpanda, Admin
 make kb-seed                        # generate the 340 articles and PUT them through the Admin API
 make freshness-demo                 # 20 probes, prints p50/p95 of edit -> retrievable
 make reindex                        # blue/green re-index (new Qdrant collection + alias swap)
+make eval                           # retrieval gate (no services needed)
+make eval-retrieval                 # Qdrant vs pgvector comparison table (needs Docker + the model)
 ```
 
 The embedding model is not in the repository. Download `onnx/model_qint8_avx512_vnni.onnx` and

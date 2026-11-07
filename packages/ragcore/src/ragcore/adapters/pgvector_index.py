@@ -2,6 +2,7 @@
 
 Both searches run in SQL; the fusion is plain Python so it matches Qdrant's server-side RRF (k = 60).
 """
+import threading
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -21,10 +22,13 @@ ON CONFLICT (point_id) DO UPDATE SET doc_version = EXCLUDED.doc_version, locale 
   text = EXCLUDED.text, embedding = EXCLUDED.embedding
 """
 
+# A question rarely contains every word of the chunk it needs, so the terms are OR-ed (like BM25 and
+# Qdrant's sparse side); `websearch_to_tsquery` would AND them and miss almost everything.
 _LEXICAL = """
 SELECT {columns} FROM kb_chunks,
-  LATERAL (SELECT websearch_to_tsquery(
-    CASE locale WHEN 'es' THEN 'spanish'::regconfig ELSE 'english'::regconfig END, %s) AS query) q
+  LATERAL (SELECT replace(plainto_tsquery(
+    CASE locale WHEN 'es' THEN 'spanish'::regconfig ELSE 'english'::regconfig END, %s)::text,
+    ' & ', ' | ')::tsquery AS query) q
 WHERE tsv @@ q.query {locale_filter}
 ORDER BY ts_rank(tsv, q.query) DESC LIMIT %s
 """
@@ -37,6 +41,15 @@ def _vec(values: Sequence[float]) -> str:
 class PgVectorIndex:
     def __init__(self, dsn: str):
         self._dsn = dsn
+        self._reader = threading.local()
+
+    def _read_connection(self) -> psycopg.Connection:
+        """One read connection per thread: opening one per search costs more than the search itself."""
+        conn = getattr(self._reader, "conn", None)
+        if conn is None or conn.closed or conn.broken:
+            conn = psycopg.connect(self._dsn, autocommit=True)
+            self._reader.conn = conn
+        return conn
 
     def upsert(self, chunks: Sequence[EmbeddedChunk]) -> None:
         rows = [
@@ -63,14 +76,14 @@ class PgVectorIndex:
             columns=_COLUMNS, locale_filter="AND locale = %s" if query.locale else ""
         )
         dense, lexical = [], []
-        with psycopg.connect(self._dsn) as conn:
-            if query.mode in ("hybrid", "dense"):
-                dense = conn.execute(
-                    f"SELECT {_COLUMNS} FROM kb_chunks {where} ORDER BY embedding <=> %s::vector LIMIT %s",
-                    [*locale_args, _vec(query.vector), limit],
-                ).fetchall()
-            if query.mode in ("hybrid", "lexical"):
-                lexical = conn.execute(lexical_sql, [query.text, *locale_args, limit]).fetchall()
+        conn = self._read_connection()
+        if query.mode in ("hybrid", "dense"):
+            dense = conn.execute(
+                f"SELECT {_COLUMNS} FROM kb_chunks {where} ORDER BY embedding <=> %s::vector LIMIT %s",
+                [*locale_args, _vec(query.vector), limit],
+            ).fetchall()
+        if query.mode in ("hybrid", "lexical"):
+            lexical = conn.execute(lexical_sql, [query.text, *locale_args, limit]).fetchall()
         scores: dict[str, float] = defaultdict(float)
         rows: dict[str, tuple] = {}
         for ranking in (dense, lexical):
