@@ -1,4 +1,5 @@
 # Profiles (PLAN.md §9): ingest | serve | full-lite
+# Host ports are overridable (POSTGRES_PORT, REDPANDA_PORT, ADMIN_PORT) so this stack can run next to another one.
 x-all: &all
   profiles: ["ingest", "serve", "full-lite"]
 x-ingest: &ingest
@@ -10,7 +11,8 @@ services:
     image: pgvector/pgvector:pg17
     environment: { POSTGRES_DB: rag, POSTGRES_USER: rag, POSTGRES_PASSWORD: rag }
     volumes: ["./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
-    ports: ["5432:5432"]
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U rag -d rag"], interval: 2s, timeout: 3s, retries: 30 }
     mem_limit: 300m
 
   qdrant:
@@ -21,13 +23,32 @@ services:
 
   redpanda:
     <<: *ingest
-    image: redpandadata/redpanda:latest     # pin in M1
+    image: redpandadata/redpanda:v24.3.7
     command: ["redpanda", "start", "--smp", "1", "--memory", "512M", "--overprovisioned",
               "--node-id", "0", "--check=false",
               "--kafka-addr", "INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092",
-              "--advertise-kafka-addr", "INTERNAL://redpanda:29092,EXTERNAL://localhost:9092"]
-    ports: ["9092:9092"]
+              "--advertise-kafka-addr", "INTERNAL://redpanda:29092,EXTERNAL://localhost:${REDPANDA_PORT:-9092}"]
+    ports: ["${REDPANDA_PORT:-9092}:9092"]
+    healthcheck: { test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"], interval: 3s, timeout: 5s, retries: 40 }
     mem_limit: 700m
+
+  admin:
+    <<: *ingest
+    build: { context: ., dockerfile: infra/python.Dockerfile, args: { PACKAGE: rag-admin } }
+    command: ["uvicorn", "rag_admin.main:build_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    environment: { DATABASE_URL: "postgresql://rag:rag@postgres:5432/rag" }
+    depends_on: { postgres: { condition: service_healthy } }
+    ports: ["${ADMIN_PORT:-8000}:8000"]
+    mem_limit: 150m
+
+  outbox-relay:
+    <<: *ingest
+    build: { context: ., dockerfile: infra/python.Dockerfile, args: { PACKAGE: rag-outbox-relay } }
+    command: ["python", "-m", "rag_outbox_relay.main"]
+    environment: { DATABASE_URL: "postgresql://rag:rag@postgres:5432/rag", KAFKA_BOOTSTRAP: "redpanda:29092" }
+    depends_on: { postgres: { condition: service_healthy }, redpanda: { condition: service_healthy } }
+    restart: unless-stopped
+    mem_limit: 150m
 
   redis:
     profiles: ["serve", "full-lite"]
@@ -43,5 +64,5 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     mem_limit: 700m   # semantic cache + guardrails ONNX models (P0 v2)
 
-  # Services added per milestone: outbox-relay (M1), spark ingest job (M2), api + ui (M4), freshness-probe (M2),
+  # Services added per milestone: spark ingest job (M2), api + ui (M4), freshness-probe (M2),
   # prometheus/grafana (M6). Spark uses an image with the Kafka connector JARs baked in (PLAN.md §13, R1).

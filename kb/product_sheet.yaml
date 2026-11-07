@@ -1,0 +1,118 @@
+# The structured truth the KB articles AND the evaluation answers are generated from (PLAN.md §3.1).
+# 10 products x 8 facts -> 340 articles: per fact 2 styles (faq, policy) x 2 locales, plus 1 overview per
+# product and locale (see kbgen.generator).
+# Units: pct | usd | bdays | hours | months | count. Change a value here, regenerate, and only the
+# articles that state it change (freshness demo, M2).
+company: NovaBank (fictional)
+seed: 20261107
+products:
+  transfers:
+    name: {es: Transferencias, en: Transfers}
+    facts:
+      domestic_fee: {label: {es: comisión por transferencia nacional, en: domestic transfer fee}, value: 0, unit: pct}
+      international_fee: {label: {es: comisión por transferencia internacional, en: international transfer fee}, value: 2, unit: pct}
+      daily_limit: {label: {es: límite diario de transferencias, en: daily transfer limit}, value: 5000, unit: usd}
+      monthly_limit: {label: {es: límite mensual de transferencias, en: monthly transfer limit}, value: 40000, unit: usd}
+      domestic_settlement: {label: {es: plazo de acreditación nacional, en: domestic settlement time}, value: 1, unit: bdays}
+      international_settlement: {label: {es: plazo de acreditación internacional, en: international settlement time}, value: 3-5, unit: bdays}
+      cancel_window: {label: {es: ventana para cancelar una transferencia, en: transfer cancellation window}, value: 2, unit: hours}
+      min_amount: {label: {es: monto mínimo por transferencia, en: minimum transfer amount}, value: 1, unit: usd}
+  cards:
+    name: {es: Tarjetas, en: Cards}
+    facts:
+      replacement_fee: {label: {es: costo de reposición de tarjeta, en: card replacement fee}, value: 10, unit: usd}
+      contactless_limit: {label: {es: límite de pago sin contacto, en: contactless payment limit}, value: 100, unit: usd}
+      atm_daily_limit: {label: {es: límite diario de retiro en cajero, en: daily ATM withdrawal limit}, value: 800, unit: usd}
+      annual_fee: {label: {es: cuota anual de la tarjeta, en: card annual fee}, value: 25, unit: usd}
+      foreign_purchase_fee: {label: {es: comisión por compras en el exterior, en: foreign purchase fee}, value: 1.5, unit: pct}
+      delivery_time: {label: {es: plazo de entrega de la tarjeta, en: card delivery time}, value: 5, unit: bdays}
+      block_response: {label: {es: tiempo de respuesta al bloquear la tarjeta, en: card block response time}, value: 1, unit: hours}
+      dispute_window: {label: {es: plazo para disputar un cargo, en: charge dispute window}, value: 60, unit: bdays}
+  accounts:
+    name: {es: Cuentas, en: Accounts}
+    facts:
+      monthly_fee: {label: {es: comisión mensual de la cuenta, en: monthly account fee}, value: 3, unit: usd}
+      opening_deposit: {label: {es: depósito mínimo de apertura, en: minimum opening deposit}, value: 20, unit: usd}
+      free_withdrawals: {label: {es: retiros gratuitos al mes, en: free withdrawals per month}, value: 5, unit: count}
+      extra_withdrawal_fee: {label: {es: comisión por retiro adicional, en: extra withdrawal fee}, value: 1, unit: usd}
+      inactivity_period: {label: {es: plazo para declarar la cuenta inactiva, en: account inactivity period}, value: 12, unit: months}
+      statement_delay: {label: {es: plazo de emisión del estado de cuenta, en: statement issue time}, value: 3, unit: bdays}
+      overdraft_limit: {label: {es: límite de sobregiro, en: overdraft limit}, value: 500, unit: usd}
+      closing_time: {label: {es: plazo para cerrar la cuenta, en: account closing time}, value: 2, unit: bdays}
+  loans:
+    name: {es: Préstamos, en: Loans}
+    facts:
+      personal_rate: {label: {es: tasa anual del préstamo personal, en: personal loan annual rate}, value: 18, unit: pct}
+      max_amount: {label: {es: monto máximo del préstamo personal, en: maximum personal loan amount}, value: 20000, unit: usd}
+      max_term: {label: {es: plazo máximo del préstamo, en: maximum loan term}, value: 48, unit: months}
+      origination_fee: {label: {es: comisión de apertura del préstamo, en: loan origination fee}, value: 2.5, unit: pct}
+      approval_time: {label: {es: plazo de aprobación del préstamo, en: loan approval time}, value: 2, unit: bdays}
+      late_fee: {label: {es: cargo por pago atrasado, en: late payment fee}, value: 15, unit: usd}
+      early_payoff_fee: {label: {es: comisión por pago anticipado, en: early payoff fee}, value: 1, unit: pct}
+      grace_period: {label: {es: período de gracia del pago, en: payment grace period}, value: 5, unit: bdays}
+  savings:
+    name: {es: Ahorros, en: Savings}
+    facts:
+      annual_yield: {label: {es: rendimiento anual del ahorro, en: savings annual yield}, value: 4.5, unit: pct}
+      min_balance: {label: {es: saldo mínimo para ganar rendimiento, en: minimum balance to earn yield}, value: 100, unit: usd}
+      withdrawal_notice: {label: {es: aviso para retirar del ahorro, en: savings withdrawal notice}, value: 24, unit: hours}
+      term_deposit_rate: {label: {es: tasa del depósito a plazo, en: term deposit rate}, value: 6, unit: pct}
+      term_deposit_term: {label: {es: plazo del depósito a plazo, en: term deposit term}, value: 12, unit: months}
+      early_break_penalty: {label: {es: penalidad por retiro anticipado, en: early withdrawal penalty}, value: 1.5, unit: pct}
+      goal_accounts: {label: {es: metas de ahorro permitidas, en: savings goals allowed}, value: 10, unit: count}
+      payout_frequency: {label: {es: frecuencia de pago de intereses, en: interest payout frequency}, value: 1, unit: months}
+  investments:
+    name: {es: Inversiones, en: Investments}
+    facts:
+      custody_fee: {label: {es: comisión anual de custodia, en: annual custody fee}, value: 0.5, unit: pct}
+      trade_fee: {label: {es: comisión por operación, en: trading fee}, value: 0.25, unit: pct}
+      min_investment: {label: {es: inversión mínima, en: minimum investment}, value: 50, unit: usd}
+      settlement: {label: {es: plazo de liquidación de operaciones, en: trade settlement time}, value: 2, unit: bdays}
+      withdrawal_time: {label: {es: plazo para retirar fondos invertidos, en: invested funds withdrawal time}, value: 3, unit: bdays}
+      fund_options: {label: {es: fondos disponibles, en: funds available}, value: 12, unit: count}
+      rebalance_fee: {label: {es: comisión por rebalanceo, en: rebalancing fee}, value: 0.1, unit: pct}
+      statement_frequency: {label: {es: frecuencia del reporte de inversiones, en: investment report frequency}, value: 1, unit: months}
+  payments:
+    name: {es: Pago de servicios, en: Bill payments}
+    facts:
+      utility_fee: {label: {es: comisión por pago de servicios, en: bill payment fee}, value: 0.5, unit: usd}
+      daily_limit: {label: {es: límite diario de pago de servicios, en: daily bill payment limit}, value: 3000, unit: usd}
+      scheduled_max: {label: {es: pagos programados permitidos, en: scheduled payments allowed}, value: 20, unit: count}
+      posting_time: {label: {es: plazo de acreditación del pago, en: payment posting time}, value: 1, unit: bdays}
+      reversal_window: {label: {es: plazo para reversar un pago, en: payment reversal window}, value: 24, unit: hours}
+      qr_limit: {label: {es: límite por pago con QR, en: QR payment limit}, value: 500, unit: usd}
+      receipt_time: {label: {es: plazo de emisión del comprobante, en: receipt issue time}, value: 1, unit: hours}
+      autopay_fee: {label: {es: comisión por débito automático, en: autopay fee}, value: 0, unit: usd}
+  fx:
+    name: {es: Cambio de divisas, en: Currency exchange}
+    facts:
+      spread: {label: {es: margen sobre el tipo de cambio, en: exchange rate spread}, value: 0.8, unit: pct}
+      min_amount: {label: {es: monto mínimo de cambio, en: minimum exchange amount}, value: 10, unit: usd}
+      daily_limit: {label: {es: límite diario de cambio, en: daily exchange limit}, value: 10000, unit: usd}
+      rate_lock: {label: {es: tiempo de bloqueo del tipo de cambio, en: exchange rate lock time}, value: 1, unit: hours}
+      settlement: {label: {es: plazo de acreditación del cambio, en: exchange settlement time}, value: 1, unit: bdays}
+      supported_currencies: {label: {es: monedas disponibles, en: currencies available}, value: 15, unit: count}
+      weekend_surcharge: {label: {es: recargo en fin de semana, en: weekend surcharge}, value: 0.3, unit: pct}
+      cancel_window: {label: {es: ventana para cancelar un cambio, en: exchange cancellation window}, value: 24, unit: hours}
+  security:
+    name: {es: Seguridad, en: Security}
+    facts:
+      max_login_attempts: {label: {es: intentos de acceso permitidos, en: login attempts allowed}, value: 5, unit: count}
+      lockout_time: {label: {es: tiempo de bloqueo por intentos fallidos, en: failed-login lockout time}, value: 24, unit: hours}
+      session_timeout: {label: {es: duración máxima de la sesión, en: maximum session length}, value: 1, unit: hours}
+      password_expiry: {label: {es: vigencia de la contraseña, en: password validity}, value: 6, unit: months}
+      device_limit: {label: {es: dispositivos de confianza permitidos, en: trusted devices allowed}, value: 3, unit: count}
+      fraud_report_window: {label: {es: plazo para reportar un fraude, en: fraud reporting window}, value: 30, unit: bdays}
+      fraud_refund_time: {label: {es: plazo de reembolso por fraude, en: fraud refund time}, value: 10, unit: bdays}
+      otp_validity: {label: {es: vigencia del código de un solo uso, en: one-time code validity}, value: 1, unit: hours}
+  support:
+    name: {es: Atención al cliente, en: Customer support}
+    facts:
+      chat_response: {label: {es: tiempo de respuesta del chat, en: chat response time}, value: 1, unit: hours}
+      email_response: {label: {es: tiempo de respuesta por correo, en: email response time}, value: 2, unit: bdays}
+      claim_resolution: {label: {es: plazo de resolución de un reclamo, en: claim resolution time}, value: 15, unit: bdays}
+      escalation_time: {label: {es: plazo para escalar un caso, en: case escalation time}, value: 3, unit: bdays}
+      phone_hours: {label: {es: horas de atención telefónica por día, en: daily phone support hours}, value: 12, unit: hours}
+      branch_visits_limit: {label: {es: visitas a sucursal sin cita al mes, en: walk-in branch visits per month}, value: 4, unit: count}
+      document_request: {label: {es: plazo para entregar un certificado, en: certificate delivery time}, value: 2, unit: bdays}
+      complaint_window: {label: {es: plazo para presentar una queja, en: complaint filing window}, value: 12, unit: months}

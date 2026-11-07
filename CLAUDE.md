@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Live RAG Platform: RAG over a knowledge base that changes (Postgres outbox/CDC → Redpanda/Kafka → Spark Structured Streaming → Qdrant + pgvector, agentic LangGraph retriever that cites or abstains, SSE token streaming, final test on Cloud Run with a free-tier LLM).
 
-The repo is at **M0 bootstrap**. Most directories (`services/*`, `ingest/spark`, `eval`, `bench`, `observability`, `infra/{qdrant,redpanda,debezium}`) contain only `.gitkeep` placeholders. What actually exists: `packages/ragcore`, `infra/postgres/init.sql`, `infra/gcp/*.tf`, `analytics/sql/*.sql`, `docker-compose.yml`, `scripts/doctor.py`, and the tests. Don't assume a service exists because `PLAN.md` or `README.md` describes it.
+**M0 and M1 are done** (KB + outbox). Other directories (`services/{api,freshness_probe}`, `ingest/spark`, `eval`, `bench`, `observability`, `infra/{qdrant,redpanda,debezium}`) contain only `.gitkeep` placeholders. What actually exists: `packages/ragcore`, `services/admin` (Admin API, package `rag_admin`), `services/outbox_relay` (`rag_outbox_relay`), `kb/` (`product_sheet.yaml` + generator/seeder `kbgen`), `infra/postgres/init.sql`, `infra/python.Dockerfile`, `infra/gcp/*.tf`, `analytics/sql/*.sql`, `docker-compose.yml`, `scripts/doctor.py`, and the tests. Don't assume a service exists because `PLAN.md` or `README.md` describes it.
 
 **`PLAN.md` (Spanish) is the source of truth for design.** Code comments cite it by section (e.g. "PLAN.md §4.3, ADR-2"). Read the relevant section before building a component: ADRs are in §2.2, event/table schemas in §2.3, the milestone list with acceptance criteria in §12 (M0–M10), risks in §13, v2 additions in §14, BigQuery analytics in §15. **§16 records the latest decisions (MVP scope, $0 cloud, D1–D3) and overrides earlier sections where they conflict**; the newer ADRs live in `docs/adr/`. `README.md` is written in English and is progressive (concepts first, technical detail last); keep new README sections consistent with that skeleton (PLAN §11.2).
 
@@ -23,10 +23,12 @@ uv run ruff check .                # lint (CI runs this)                        
 uv run ruff format .               # format                                                              (make fmt)
 make up PROFILE=full-lite          # docker compose profile: ingest | serve | full-lite
 make down
+make test-integration              # M1: real Postgres + Redpanda in Docker (project ragm1, ports 15432/19092)
+make kb-seed                       # generate kb/product_sheet.yaml -> 340 articles -> PUT via Admin API (ADMIN_URL)
 make tf-plan                       # `terraform init -backend=false && terraform validate` only — never apply
 ```
 
-CI (`.github/workflows/ci.yml`) runs exactly: `uv sync --all-packages --dev`, `uv run ruff check .`, `uv run pytest -q`. No Docker, GCP, or network services are available in CI. The Makefile targets `kb-seed`, `reindex`, `freshness-demo`, `eval*`, `gcp-final-test` are stubs that exit 1 until their milestone lands.
+CI (`.github/workflows/ci.yml`) runs exactly: `uv sync --all-packages --dev`, `uv run ruff check .`, `uv run pytest -q`. No Docker, GCP, or network services are available in CI. Tests marked `integration` are deselected by default (`addopts = "-m 'not integration'"`), so CI skips them. Host ports are overridable through `POSTGRES_PORT`, `REDPANDA_PORT`, `ADMIN_PORT`: another stack (P1) may hold 5432/9092, and Windows reserves some ranges (check `netsh interface ipv4 show excludedportrange protocol=tcp`). The Makefile targets `reindex`, `freshness-demo`, `eval*`, `gcp-final-test` are stubs that exit 1 until their milestone lands.
 
 Ruff: line length 110, rules `E,F,I,UP,B`, `ragcore` is first-party for isort. `.editorconfig`: 4-space Python, 2-space for yml/json/md/sql/tf, LF endings.
 
@@ -42,6 +44,7 @@ Invariants that span multiple files — preserve them:
 - **Deterministic point IDs** (`ragcore.domain.chunks.point_id` = `uuid5(NAMESPACE, "doc_id#chunk_index")`; `Chunk.point_id` derives it, never stores it): the same ID is used in Qdrant and `kb_chunks.point_id`, which makes replays idempotent (at-least-once streaming → effectively exactly-once). Changing `NAMESPACE` or the key format invalidates every existing index.
 - **Chunking must be identical at ingest and query time**, so it lives only in `ragcore` (`chunk_markdown`: split on `#`–`###` headings, then by `max_chars`, each chunk prefixed with `title › heading`).
 - **Versioning/cleanup (ADR-3):** events carry `doc_version`; ingestion ignores versions lower than the indexed one (`indexed_versions` table), deletes leftover chunk indexes when a doc shrinks, and a `delete` op removes all of a doc's points.
+- **Outbox (M1):** `ragcore.domain.articles` owns the version rules (every change, delete and restore included, bumps `doc_version` by 1; identical content emits nothing; `event_id = "{doc_id}#v{version}"`). `rag_admin.store_pg.PgStore` writes article + outbox row in one transaction under a per-`doc_id` advisory lock. The relay (`relay_once`) publishes, flushes, and only then marks rows `sent_at`: at-least-once, never lost, duplicates share an `event_id`.
 - **Event contract** (`ragcore.domain.contracts.KBChange`) is the same whether it comes from the Python outbox relay (8 GB "lite") or Debezium (`⏳16GB`). `SSEEvent` fixes the stream event names: `status, token, citations, retract, done, error`.
 - `infra/postgres/init.sql` (`articles`, `outbox`, `kb_chunks` with `vector(384)` + a `tsv` generated with the `spanish`/`english` config per `locale`, `indexed_versions`, `freshness_events`, `qa_log`) must stay in sync with the contracts and the embedding dimension (e5-small, 384 — marked "verify in M2").
 

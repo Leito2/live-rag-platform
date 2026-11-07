@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 PROFILE ?= full-lite
-.PHONY: help doctor setup up down test lint fmt tf-plan kb-seed reindex freshness-demo eval eval-full eval-final gcp-final-test
+.PHONY: help doctor setup up down test test-integration lint fmt tf-plan kb-seed reindex freshness-demo eval eval-full eval-final gcp-final-test
 
 help:      ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -14,11 +14,15 @@ down:      ## Stop everything
 	docker compose --profile ingest --profile serve --profile full-lite down
 test:      ## Unit tests
 	uv run pytest -q
+test-integration:   ## M1 integration test (Docker; own ports, coexists with other stacks)
+	uv run pytest -m integration -q -o addopts="" tests/integration
+kb-seed:   ## Generate the KB from kb/product_sheet.yaml and PUT it through the Admin API
+	uv run python -m kbgen.seed --url $${ADMIN_URL:-http://localhost:8000}
 lint:      ## Lint
 	uv run ruff check .
 fmt:       ## Format
 	uv run ruff format .
 tf-plan:   ## Terraform plan only (never apply outside the final test)
 	cd infra/gcp && terraform init -backend=false && terraform validate
-kb-seed reindex freshness-demo eval eval-full eval-final gcp-final-test:   ## Later milestones (PLAN.md §12)
+reindex freshness-demo eval eval-full eval-final gcp-final-test:   ## Later milestones (PLAN.md §12)
 	@echo "'$@' arrives in a later milestone — see PLAN.md §12"; exit 1
