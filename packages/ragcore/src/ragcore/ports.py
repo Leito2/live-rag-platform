@@ -3,7 +3,7 @@
 Signatures are v0 and will be refined by the first adapters (M2: ONNX embedder, Qdrant, pgvector).
 A ChatModel port arrives with M4; the provider swap (mock/ollama/haiku) happens inside llm-gateway.
 """
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from ragcore.domain.chunks import EmbeddedChunk
@@ -29,3 +29,13 @@ class VectorIndex(Protocol):
         ...
 
     def search(self, query: SearchQuery) -> list[SearchHit]: ...
+
+
+class VersionStore(Protocol):
+    """Last indexed ``doc_version`` per document (table ``indexed_versions``, ADR-3)."""
+
+    def get_many(self, doc_ids: Sequence[str]) -> dict[str, int]:
+        """Versions for the ids that have one; unknown ids are absent from the result."""
+        ...
+
+    def set_many(self, versions: Mapping[str, int]) -> None: ...
