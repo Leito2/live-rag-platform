@@ -11,6 +11,7 @@ resolution-markers = [
 members = [
     "live-rag-platform",
     "rag-admin",
+    "rag-eval",
     "rag-freshness",
     "rag-ingest",
     "rag-kb",
@@ -450,6 +451,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "rag-admin" },
+    { name = "rag-eval" },
     { name = "rag-freshness" },
     { name = "rag-ingest" },
     { name = "rag-kb" },
@@ -469,6 +471,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "rag-admin", editable = "services/admin" },
+    { name = "rag-eval", editable = "eval" },
     { name = "rag-freshness", editable = "services/freshness_probe" },
     { name = "rag-ingest", editable = "ingest/spark" },
     { name = "rag-kb", editable = "kb" },
@@ -983,6 +986,21 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "ragcore", editable = "packages/ragcore" },
     { name = "uvicorn", specifier = ">=0.30" },
+]
+
+[[package]]
+name = "rag-eval"
+version = "0.1.0"
+source = { editable = "eval" }
+dependencies = [
+    { name = "rag-kb" },
+    { name = "ragcore", extra = ["onnx", "pg", "qdrant"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "rag-kb", editable = "kb" },
+    { name = "ragcore", extras = ["qdrant", "pg", "onnx"], editable = "packages/ragcore" },
 ]
 
 [[package]]

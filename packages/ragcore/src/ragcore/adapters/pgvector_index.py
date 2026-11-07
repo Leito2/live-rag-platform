@@ -62,12 +62,15 @@ class PgVectorIndex:
         lexical_sql = _LEXICAL.format(
             columns=_COLUMNS, locale_filter="AND locale = %s" if query.locale else ""
         )
+        dense, lexical = [], []
         with psycopg.connect(self._dsn) as conn:
-            dense = conn.execute(
-                f"SELECT {_COLUMNS} FROM kb_chunks {where} ORDER BY embedding <=> %s::vector LIMIT %s",
-                [*locale_args, _vec(query.vector), limit],
-            ).fetchall()
-            lexical = conn.execute(lexical_sql, [query.text, *locale_args, limit]).fetchall()
+            if query.mode in ("hybrid", "dense"):
+                dense = conn.execute(
+                    f"SELECT {_COLUMNS} FROM kb_chunks {where} ORDER BY embedding <=> %s::vector LIMIT %s",
+                    [*locale_args, _vec(query.vector), limit],
+                ).fetchall()
+            if query.mode in ("hybrid", "lexical"):
+                lexical = conn.execute(lexical_sql, [query.text, *locale_args, limit]).fetchall()
         scores: dict[str, float] = defaultdict(float)
         rows: dict[str, tuple] = {}
         for ranking in (dense, lexical):

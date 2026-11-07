@@ -31,6 +31,12 @@ class VectorIndex(Protocol):
     def search(self, query: SearchQuery) -> list[SearchHit]: ...
 
 
+class Reranker(Protocol):
+    """Reorders the candidates of a question (cross-encoder). Optional and off by default (PLAN §16)."""
+
+    def rerank(self, question: str, hits: Sequence[SearchHit]) -> list[SearchHit]: ...
+
+
 class VersionStore(Protocol):
     """Last indexed ``doc_version`` per document (table ``indexed_versions``, ADR-3)."""
 

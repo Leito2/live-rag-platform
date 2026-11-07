@@ -62,7 +62,7 @@ def stack():
     if not shutil.which("docker") or subprocess.run(["docker", "info"], capture_output=True).returncode:
         pytest.skip("Docker is not available")
     subprocess.run([*COMPOSE, "up", "-d", "--wait", "postgres", "qdrant"], check=True, env=ENV, timeout=600)
-    client = QdrantClient(url=f"http://localhost:{QDRANT_PORT}")
+    client = QdrantClient(url=f"http://localhost:{QDRANT_PORT}", timeout=60)
     for _ in range(60):
         try:
             client.get_collections()
@@ -137,6 +137,18 @@ def test_locale_filter_excludes_other_languages(index):
     hits = index.search(SearchQuery(text="tarjeta", vector=vec("q"), k=5, locale="en"))
 
     assert {h.chunk.doc_id for h in hits} == {"en1"}
+
+
+def test_dense_mode_ignores_the_text_and_lexical_mode_ignores_the_vector(index):
+    index.upsert([chunk("a", text="alpha qqaaa"), chunk("b", text="beta qqbbb")])
+
+    dense = index.search(SearchQuery(text="qqbbb", vector=vec("a#0alpha qqaaa"), k=2,
+                                     mode="dense"))
+    lexical = index.search(SearchQuery(text="qqbbb", vector=vec("a#0alpha qqaaa"), k=2,
+                                       mode="lexical"))
+
+    assert ids(dense)[0] == ("a", 0)  # the vector decides
+    assert ids(lexical) == [("b", 0)]  # only chunks that share a term with the text come back
 
 
 def event(doc_id, version, body="## Fees\nfee text\n\n## Limits\nlimit text\n", op="upsert"):

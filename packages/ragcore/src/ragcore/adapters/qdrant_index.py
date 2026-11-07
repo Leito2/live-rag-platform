@@ -77,10 +77,14 @@ class QdrantIndex:
         flt = models.Filter(must=must) if must else None
         idx, vals = sparse_vector(query.text)
         limit = query.k * 4
-        prefetch = [models.Prefetch(query=query.vector, using="dense", filter=flt, limit=limit)]
-        if idx:
+        prefetch = []
+        if query.mode in ("hybrid", "dense"):
+            prefetch.append(models.Prefetch(query=query.vector, using="dense", filter=flt, limit=limit))
+        if idx and query.mode in ("hybrid", "lexical"):
             sparse = models.SparseVector(indices=idx, values=vals)
             prefetch.append(models.Prefetch(query=sparse, using="sparse", filter=flt, limit=limit))
+        if not prefetch:
+            return []
         result = self._client.query_points(
             self._collection,
             prefetch=prefetch,

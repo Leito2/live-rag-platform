@@ -1,0 +1,17 @@
+[project]
+name = "rag-eval"
+version = "0.1.0"
+description = "Evaluation harness: retrieval metrics, in-memory baseline and the Qdrant vs pgvector comparison (PLAN.md §6)."
+requires-python = ">=3.12"
+dependencies = ["ragcore[qdrant,pg,onnx]", "rag-kb"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rag_eval"]
+
+[tool.uv.sources]
+ragcore = { workspace = true }
+rag-kb = { workspace = true }

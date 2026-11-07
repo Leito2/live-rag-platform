@@ -22,11 +22,13 @@ reindex:   ## Blue/green re-index: build kb_v{n+1} from `articles`, swap the kb_
 	DATABASE_URL=$${DATABASE_URL:-postgresql://rag:rag@localhost:5432/rag} QDRANT_URL=$${QDRANT_URL:-http://localhost:6333} uv run python -m rag_ingest.reindex
 freshness-demo:   ## Measure freshness: 20 probes against the running stack, prints p50/p95
 	uv run python -m rag_freshness.main --n 20 --every 3 --out docs/results/m2/freshness.json
+eval:      ## Retrieval gate (CI): lexical Recall@5 must not fall >2 points; no services needed
+	uv run python -m rag_eval.gate
 lint:      ## Lint
 	uv run ruff check .
 fmt:       ## Format
 	uv run ruff format .
 tf-plan:   ## Terraform plan only (never apply outside the final test)
 	cd infra/gcp && terraform init -backend=false && terraform validate
-eval eval-full eval-final gcp-final-test:   ## Later milestones (PLAN.md §12)
+eval-full eval-final gcp-final-test:   ## Later milestones (PLAN.md §12)
 	@echo "'$@' arrives in a later milestone — see PLAN.md §12"; exit 1
