@@ -45,7 +45,16 @@ def stack():
 
 @pytest.fixture(scope="module")
 def qdrant(stack):
-    return QdrantClient(url=f"http://localhost:{PORTS['QDRANT_PORT']}")
+    client = QdrantClient(url=f"http://localhost:{PORTS['QDRANT_PORT']}")
+
+    def alias_ready():
+        try:
+            return "kb_live" in {a.alias_name for a in client.get_aliases().aliases}
+        except Exception:
+            return False
+
+    wait_for(alias_ready, 180, "the Spark job to create the kb_live alias")
+    return client
 
 
 def put(doc_id, body, title="Title"):
@@ -175,6 +184,30 @@ def test_both_indexes_end_with_the_same_point_ids(qdrant):
     assert q_ids == pg_ids and q_ids
 
 
+def test_blue_green_reindex_builds_a_new_collection_and_swaps_the_alias(qdrant):
+    from rag_ingest.reindex import reindex
+
+    def ids(collection):
+        points, _ = qdrant.scroll(collection, limit=2000)
+        return {str(p.id) for p in points}
+
+    before = ids("kb_live")
+    assert before, "nothing indexed to re-index"
+    env = {"DATABASE_URL": DSN, "QDRANT_URL": f"http://localhost:{PORTS['QDRANT_PORT']}",
+           "MODEL_DIR": "models/multilingual-e5-small"}
+
+    new_name = reindex(env)
+
+    assert new_name == "kb_v2"
+    aliases = {a.alias_name: a.collection_name for a in qdrant.get_aliases().aliases}
+    assert aliases["kb_live"] == "kb_v2"
+    assert ids("kb_v2") >= before  # same live articles (+ any edited while it ran)
+    put("spark-after-swap", "## S\nindexed after the swap\n")
+    wait_for(lambda: both(qdrant, "spark-after-swap") == ([0], [0]), 60, "writes reach the new collection")
+    in_new = {p.payload["doc_id"] for p in qdrant.scroll("kb_v2", limit=2000)[0]}
+    assert "spark-after-swap" in in_new
+
+
 def pg_versions(doc_id):
     with psycopg.connect(DSN) as conn:
         row = conn.execute("SELECT doc_version FROM indexed_versions WHERE doc_id = %s", (doc_id,)).fetchone()
@@ -185,3 +218,19 @@ def chunk_text(doc_id):
     with psycopg.connect(DSN) as conn:
         rows = conn.execute("SELECT text FROM kb_chunks WHERE doc_id = %s ORDER BY chunk_index", (doc_id,))
         return " | ".join(r[0] for r in rows.fetchall())
+
+
+def test_freshness_p95_is_measured_end_to_end(stack, qdrant):
+    """M2 acceptance: the first freshness number (PLAN.md §12). 20 probes, 2 s apart."""
+    from rag_freshness.main import Probe, run_probes, summarize
+
+    env = {"ADMIN_URL": ADMIN, "DATABASE_URL": DSN, "QDRANT_URL": f"http://localhost:{PORTS['QDRANT_PORT']}"}
+    summary = summarize(run_probes(Probe(env), n=20, every_s=2))
+
+    print("FRESHNESS", json.dumps(summary))
+    assert set(summary) == {"qdrant", "pgvector"}
+    assert all(s["n"] == 20 for s in summary.values()), "some probes timed out"
+    assert all(s["p95_s"] < 15 for s in summary.values())
+    with psycopg.connect(DSN) as conn:
+        stored = conn.execute("SELECT count(*) FROM freshness_events").fetchone()[0]
+    assert stored == 40
