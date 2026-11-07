@@ -83,8 +83,24 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     mem_limit: 700m   # semantic cache + guardrails ONNX models (P0 v2)
 
-  # Services added per milestone: spark ingest job (M2), api + ui (M4), freshness-probe (M2),
-  # prometheus/grafana (M6). Spark uses an image with the Kafka connector JARs baked in (PLAN.md §13, R1).
+  api:
+    profiles: ["serve", "full-lite"]
+    image: rag/api:dev
+    build: { context: ., dockerfile: infra/python.Dockerfile, args: { PACKAGE: rag-api } }
+    command: ["uvicorn", "rag_api.main:build_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      QDRANT_URL: "http://qdrant:6333"
+      DATABASE_URL: "postgresql://rag:rag@postgres:5432/rag"
+      MODEL_DIR: /models/multilingual-e5-small
+      GATEWAY_URL: "http://llm-gateway:8080"
+      GATEWAY_API_KEY: "${GATEWAY_API_KEY:-}"     # a key from llm-gateway's scripts/new_key.py
+      GATEWAY_ALIAS: "${GATEWAY_ALIAS:-fast}"
+    volumes: ["./models:/models:ro"]
+    depends_on: { qdrant: { condition: service_started }, llm-gateway: { condition: service_started } }
+    ports: ["${API_PORT:-8001}:8000"]
+    mem_limit: 450m
+
+  # Services added per milestone: prometheus/grafana (M6). Spark uses an image with the Kafka connector JARs baked in (PLAN.md §13, R1).
 
 volumes:
   spark-checkpoint:

@@ -1,0 +1,48 @@
+"""Composition root of the query API: the only place that picks and wires adapters (ADR-0002).
+
+    uvicorn rag_api.main:build_app --factory --port 8001
+"""
+import os
+from pathlib import Path
+
+from fastapi import FastAPI
+from qdrant_client import QdrantClient
+
+from rag_api.app import create_app
+from ragcore.adapters.gateway_chat import GatewayChatModel
+from ragcore.adapters.onnx_embedder import OnnxEmbedder
+from ragcore.adapters.pgvector_index import PgVectorIndex
+from ragcore.adapters.qdrant_index import QdrantIndex
+from ragcore.application.rag import ask
+from ragcore.domain.contracts import AskRequest
+
+DEFAULTS = {
+    "QDRANT_URL": "http://localhost:6333",
+    "DATABASE_URL": "postgresql://rag:rag@localhost:5432/rag",
+    "MODEL_DIR": "models/multilingual-e5-small",
+    "GATEWAY_URL": "http://localhost:8080",
+    "GATEWAY_API_KEY": "",
+    "GATEWAY_ALIAS": "fast",
+    "INDEX": "qdrant",
+    "RETRIEVAL_K": "5",
+    "MAX_TOKENS": "256",
+    "HEARTBEAT_S": "15",
+}
+
+
+def build_app(env: dict[str, str] | None = None) -> FastAPI:
+    cfg = {**DEFAULTS, **(env if env is not None else os.environ)}
+    model_dir = Path(cfg["MODEL_DIR"])
+    embedder = OnnxEmbedder(model_dir / "model_qint8_avx512_vnni.onnx", model_dir / "tokenizer.json")
+    embedder.embed_query("warm up")  # load the model now, not on the first user's request
+    if cfg["INDEX"] == "pgvector":
+        index = PgVectorIndex(cfg["DATABASE_URL"])
+    else:
+        index = QdrantIndex(QdrantClient(url=cfg["QDRANT_URL"], timeout=30), "kb_live", embedder.dim)
+    chat = GatewayChatModel(cfg["GATEWAY_URL"], cfg["GATEWAY_API_KEY"], cfg["GATEWAY_ALIAS"])
+    k, max_tokens = int(cfg["RETRIEVAL_K"]), int(cfg["MAX_TOKENS"])
+
+    def answer(request: AskRequest):
+        return ask(request, embedder=embedder, index=index, chat=chat, k=k, max_tokens=max_tokens)
+
+    return create_app(answer, heartbeat_s=float(cfg["HEARTBEAT_S"]))

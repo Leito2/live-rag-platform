@@ -11,7 +11,8 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "ragcore"
 ALLOWED = {
     "domain": ({"ragcore.domain"}, {"pydantic"}),
     "ports": ({"ragcore.domain"}, set()),
-    "application": ({"ragcore.domain", "ragcore.ports"}, None),  # None = any third-party (e.g. langgraph)
+    # None = any third-party library (e.g. langgraph); application modules may use each other
+    "application": ({"ragcore.application", "ragcore.domain", "ragcore.ports"}, None),
 }
 
 

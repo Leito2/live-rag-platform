@@ -3,9 +3,10 @@
 Signatures are v0 and will be refined by the first adapters (M2: ONNX embedder, Qdrant, pgvector).
 A ChatModel port arrives with M4; the provider swap (mock/ollama/haiku) happens inside llm-gateway.
 """
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Protocol
 
+from ragcore.domain.chat import ChatChunk, ChatMessage
 from ragcore.domain.chunks import EmbeddedChunk
 from ragcore.domain.search import SearchHit, SearchQuery
 
@@ -29,6 +30,16 @@ class VectorIndex(Protocol):
         ...
 
     def search(self, query: SearchQuery) -> list[SearchHit]: ...
+
+
+class ChatModel(Protocol):
+    """Always reached through llm-gateway (ADR-6). Closing the iterator must cancel the upstream call."""
+
+    def stream(
+        self, messages: Sequence[ChatMessage], *, max_tokens: int | None = None
+    ) -> AsyncIterator[ChatChunk]:
+        """Raises ``ChatError`` if the call fails before or during the stream."""
+        ...
 
 
 class Reranker(Protocol):

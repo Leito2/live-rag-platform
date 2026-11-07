@@ -11,6 +11,7 @@ resolution-markers = [
 members = [
     "live-rag-platform",
     "rag-admin",
+    "rag-api",
     "rag-eval",
     "rag-freshness",
     "rag-ingest",
@@ -451,6 +452,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "rag-admin" },
+    { name = "rag-api" },
     { name = "rag-eval" },
     { name = "rag-freshness" },
     { name = "rag-ingest" },
@@ -471,6 +473,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "rag-admin", editable = "services/admin" },
+    { name = "rag-api", editable = "services/api" },
     { name = "rag-eval", editable = "eval" },
     { name = "rag-freshness", editable = "services/freshness_probe" },
     { name = "rag-ingest", editable = "ingest/spark" },
@@ -989,6 +992,25 @@ requires-dist = [
 ]
 
 [[package]]
+name = "rag-api"
+version = "0.1.0"
+source = { editable = "services/api" }
+dependencies = [
+    { name = "fastapi" },
+    { name = "httpx" },
+    { name = "ragcore", extra = ["gateway", "onnx", "pg", "qdrant"] },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "ragcore", extras = ["qdrant", "pg", "onnx", "gateway"], editable = "packages/ragcore" },
+    { name = "uvicorn", specifier = ">=0.30" },
+]
+
+[[package]]
 name = "rag-eval"
 version = "0.1.0"
 source = { editable = "eval" }
@@ -1085,6 +1107,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+gateway = [
+    { name = "httpx" },
+]
 onnx = [
     { name = "numpy" },
     { name = "onnxruntime" },
@@ -1099,6 +1124,7 @@ qdrant = [
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx", marker = "extra == 'gateway'", specifier = ">=0.27" },
     { name = "numpy", marker = "extra == 'onnx'", specifier = ">=1.26" },
     { name = "onnxruntime", marker = "extra == 'onnx'", specifier = ">=1.19" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'pg'", specifier = ">=3.2" },
@@ -1106,7 +1132,7 @@ requires-dist = [
     { name = "qdrant-client", marker = "extra == 'qdrant'", specifier = ">=1.13,<1.14" },
     { name = "tokenizers", marker = "extra == 'onnx'", specifier = ">=0.20" },
 ]
-provides-extras = ["qdrant", "pg", "onnx"]
+provides-extras = ["qdrant", "pg", "gateway", "onnx"]
 
 [[package]]
 name = "ruff"

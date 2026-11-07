@@ -1,4 +1,5 @@
 """Contracts v1 (PLAN.md §2.3, §5.4)."""
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
@@ -33,3 +34,10 @@ class SSEEvent(StrEnum):
     RETRACT = "retract"
     DONE = "done"
     ERROR = "error"
+
+
+@dataclass(frozen=True, slots=True)
+class StreamEvent:
+    """One server-sent event of an answer: ``name`` is an ``SSEEvent`` value, ``data`` is JSON-able."""
+    name: SSEEvent
+    data: dict = field(default_factory=dict)

@@ -136,6 +136,40 @@ in-memory BM25 index and fails if keyword Recall@5 drops more than 2 points belo
 It catches regressions in chunking, tokenization and the generator. The dense and hybrid numbers above
 need the real stack, so they are produced locally.
 
+### Streaming with SSE
+
+**Concept.** A language model produces an answer one token at a time. Waiting for the whole answer makes
+the user stare at a blank screen, so the API sends each piece as it is generated. **Server-Sent Events
+(SSE)** is the simplest way to do that over plain HTTP: the server keeps one response open and writes small
+text events to it. The number that matters is **TTFT**, the time until the first token appears.
+
+**How it works here.** `POST /ask` returns a `text/event-stream`. The events are always the same, whatever
+the model: `status` (retrieving, generating), `token`, `citations` (only the sources the answer actually
+cited, with title and last-updated date), `done` (token counts, TTFT and latency split into retrieval and
+generation) and `error` (a code, never a stack trace). A `retract` event is reserved for M5, when a
+groundedness check can take back text that was already shown (ADR-0005).
+
+**Technical details.**
+- A comment line (`: keep-alive`) goes out every 15 s of silence so proxies and Cloud Run do not cut an idle
+  stream; `Cache-Control: no-cache` and `X-Accel-Buffering: no` keep anything from buffering it.
+- **Cancellation is real.** If the client leaves (closes the tab, presses Stop) the server cancels the
+  generator, which closes the HTTP call to the gateway, which stops the model. A test starts a real server,
+  disconnects mid-stream and checks that the generation ended.
+- The API never talks to a model provider. It asks the shared `llm-gateway` for an alias (`fast`) through its
+  OpenAI-compatible endpoint, and the gateway picks the provider (mock, Ollama, a free tier) and applies
+  cache, circuit breaker and budget. Swapping the model is a gateway configuration change.
+- `rag_api` follows the same layering as the rest: the use case is `ragcore.application.rag.ask`, the HTTP
+  layer only formats events.
+
+**Measured.** Local, 20 questions, Qdrant + e5 on CPU + the real gateway with its deterministic mock model:
+time to first token **p50 33 ms, p95 71 ms** on the server (retrieval alone: p50 17 ms), 56 ms / 101 ms seen by
+the client. The mock model has no latency of its own, so this is the platform's overhead; the real TTFT will
+be dominated by the LLM and is measured with a real model in M5 and M8.
+
+One lesson from measuring end to end: the first run showed 2.7 s per request. Nothing in this repository was
+slow: the gateway's own `.env` pointed its rate limiter at a Redis host that only exists in its Compose
+stack, and every request waited for DNS and connection timeouts. A unit test would never have shown it.
+
 ## Part V — Proof
 ## Part VI — Run It Yourself
 
@@ -148,6 +182,8 @@ make up PROFILE=ingest              # Postgres+pgvector, Qdrant, Redpanda, Admin
 make kb-seed                        # generate the 340 articles and PUT them through the Admin API
 make freshness-demo                 # 20 probes, prints p50/p95 of edit -> retrievable
 make reindex                        # blue/green re-index (new Qdrant collection + alias swap)
+make api                            # query API on :8001 (UI at /, POST /ask streams SSE)
+make ttft-demo                      # question -> answer over the real stack, prints time to first token
 make eval                           # retrieval gate (no services needed)
 make eval-retrieval                 # Qdrant vs pgvector comparison table (needs Docker + the model)
 ```

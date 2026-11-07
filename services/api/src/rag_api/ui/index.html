@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live RAG</title>
+<style>
+  :root { --bg:#fafaf8; --fg:#1d1d1b; --muted:#6b6b66; --card:#fff; --line:#e3e2dc; --accent:#2a5bd7; --warn:#b4540a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161615; --fg:#ecebe6; --muted:#9a998f; --card:#1f1f1d; --line:#33332f; --accent:#7ea2ff; --warn:#f0a35e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:1.3rem; margin:0 0 4px; }
+  p.lede { color:var(--muted); margin:0 0 20px; }
+  form { display:flex; gap:8px; }
+  input { flex:1; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:inherit; font:inherit; }
+  button { padding:10px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button.stop { background:var(--warn); }
+  #status { color:var(--muted); font-size:.85rem; min-height:1.3em; margin:14px 0 6px; }
+  #answer { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; min-height:3em; white-space:pre-wrap; }
+  #answer.retracted { border-color:var(--warn); }
+  #sources { list-style:none; padding:0; margin:12px 0 0; font-size:.9rem; }
+  #sources li { padding:6px 0; border-top:1px solid var(--line); }
+  #sources span { color:var(--muted); }
+  #meta { color:var(--muted); font-size:.8rem; margin-top:10px; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Live RAG</h1>
+  <p class="lede">Answers from a knowledge base that changes. Ask about fees, limits or deadlines (Spanish or English).</p>
+  <form id="form">
+    <input id="q" autocomplete="off" placeholder="¿Cuál es el límite diario de transferencias?" required minlength="2">
+    <button id="go" type="submit">Ask</button>
+  </form>
+  <div id="status" aria-live="polite"></div>
+  <div id="answer" aria-live="polite"></div>
+  <ul id="sources"></ul>
+  <div id="meta"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let controller = null;
+
+function reset() {
+  $("status").textContent = ""; $("answer").textContent = ""; $("answer").classList.remove("retracted");
+  $("sources").innerHTML = ""; $("meta").textContent = "";
+}
+
+function handle(name, data, t0, state) {
+  if (name === "status") $("status").textContent = data.state + "…";
+  else if (name === "token") {
+    if (state.first === null) state.first = performance.now() - t0;
+    state.text += data.text; $("answer").textContent = state.text;
+  } else if (name === "citations") {
+    for (const c of data.citations) {
+      const li = document.createElement("li");
+      const when = c.updated_at ? " · updated " + c.updated_at.slice(0, 10) : "";
+      li.innerHTML = "[" + c.n + "] <b></b> <span></span>";
+      li.querySelector("b").textContent = c.title || c.doc_id;
+      li.querySelector("span").textContent = c.doc_id + when;
+      $("sources").appendChild(li);
+    }
+  } else if (name === "retract") {
+    state.text = data.text; $("answer").textContent = data.text; $("answer").classList.add("retracted");
+    $("sources").innerHTML = "";
+  } else if (name === "done") {
+    $("status").textContent = "";
+    const ms = (v) => (v == null ? "–" : Math.round(v) + " ms");
+    $("meta").textContent = "first token " + ms(state.first) + " (server " + ms(data.ttft_ms) + ") · total "
+      + ms(data.total_ms) + " · tokens " + (data.tokens_in ?? "–") + "/" + (data.tokens_out ?? "–");
+  } else if (name === "error") {
+    $("status").textContent = "Something went wrong (" + data.code + "). Try again.";
+  }
+}
+
+async function ask(question) {
+  reset(); controller = new AbortController();
+  $("go").textContent = "Stop"; $("go").classList.add("stop");
+  const t0 = performance.now(), state = { text: "", first: null };
+  try {
+    const res = await fetch("/ask", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }), signal: controller.signal });
+    if (!res.ok) { $("status").textContent = "Request rejected (" + res.status + ")."; return; }
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      let end;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        const block = buffer.slice(0, end); buffer = buffer.slice(end + 2);
+        let name = null, data = null;
+        for (const line of block.split("\n")) {
+          if (line.startsWith("event:")) name = line.slice(6).trim();
+          else if (line.startsWith("data:")) data = JSON.parse(line.slice(5));
+        }
+        if (name && data) handle(name, data, t0, state);
+      }
+    }
+  } catch (e) {
+    if (e.name === "AbortError") $("status").textContent = "Stopped.";
+    else $("status").textContent = "Connection lost.";
+  } finally {
+    controller = null; $("go").textContent = "Ask"; $("go").classList.remove("stop");
+  }
+}
+
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (controller) { controller.abort(); return; }   // the button doubles as "Stop": closes the connection
+  ask($("q").value.trim());
+});
+</script>
+</body>
+</html>

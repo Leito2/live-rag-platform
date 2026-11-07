@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 PROFILE ?= full-lite
-.PHONY: eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full eval-final gcp-final-test
+.PHONY: api ttft-demo eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full eval-final gcp-final-test
 
 help:      ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -22,6 +22,10 @@ reindex:   ## Blue/green re-index: build kb_v{n+1} from `articles`, swap the kb_
 	DATABASE_URL=$${DATABASE_URL:-postgresql://rag:rag@localhost:5432/rag} QDRANT_URL=$${QDRANT_URL:-http://localhost:6333} uv run python -m rag_ingest.reindex
 freshness-demo:   ## Measure freshness: 20 probes against the running stack, prints p50/p95
 	uv run python -m rag_freshness.main --n 20 --every 3 --out docs/results/m2/freshness.json
+api:       ## Run the query API locally on :8001 (needs Qdrant, the model and a gateway; see README)
+	uv run uvicorn rag_api.main:build_app --factory --port 8001
+ttft-demo:   ## M4: question -> SSE over the real stack (Qdrant + e5 + llm-gateway mock), prints TTFT p50/p95
+	uv run pytest -m integration -o addopts="" -s tests/integration/test_m4_api.py
 eval-retrieval:   ## Qdrant vs pgvector, dense/keyword/hybrid, real e5 model (Docker; own ports)
 	uv run pytest -m integration -o addopts="" -s tests/integration/test_m3_compare.py
 eval:      ## Retrieval gate (CI): lexical Recall@5 must not fall >2 points; no services needed
