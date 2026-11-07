@@ -5,6 +5,10 @@ description = "Shared chunking, IDs, contracts and SSE event names — identical
 requires-python = ">=3.12"
 dependencies = ["pydantic>=2.8"]
 
+[project.optional-dependencies]
+qdrant = ["qdrant-client>=1.13,<1.14"]  # keep within one minor of the server image (qdrant/qdrant:v1.13.4)
+pg = ["psycopg[binary]>=3.2"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

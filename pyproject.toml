@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Live RAG: Postgres CDC → Spark Structured Streaming → Qdrant/pgvector, agentic RAG with SSE, Haiku on Cloud Run."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["ragcore", "rag-admin", "rag-outbox-relay", "rag-kb"]
+dependencies = ["ragcore[qdrant,pg]", "rag-admin", "rag-outbox-relay", "rag-kb"]
 
 [tool.uv]
 package = false
