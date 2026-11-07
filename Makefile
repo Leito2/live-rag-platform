@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 PROFILE ?= full-lite
-.PHONY: api ttft-demo eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full eval-final gcp-final-test
+.PHONY: eval-full judge-kappa api ttft-demo eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full eval-final gcp-final-test
 
 help:      ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -28,6 +28,10 @@ ttft-demo:   ## M4: question -> SSE over the real stack (Qdrant + e5 + llm-gatew
 	uv run pytest -m integration -o addopts="" -s tests/integration/test_m4_api.py
 eval-retrieval:   ## Qdrant vs pgvector, dense/keyword/hybrid, real e5 model (Docker; own ports)
 	uv run pytest -m integration -o addopts="" -s tests/integration/test_m3_compare.py
+eval-full:   ## M5: basic vs agent vs ablations on the real stack (Qdrant + model + gateway); see eval/src/rag_eval/full.py
+	uv run python -m rag_eval.full --n 60 --seed 7 --judge --label-sheet
+judge-kappa:   ## M5: Cohen's kappa between your labels (to_label.csv) and the judge (judged.json)
+	uv run python -m rag_eval.judge kappa docs/results/m5/to_label.csv docs/results/m5/judged.json
 eval:      ## Retrieval gate (CI): lexical Recall@5 must not fall >2 points; no services needed
 	uv run python -m rag_eval.gate
 lint:      ## Lint
@@ -36,5 +40,5 @@ fmt:       ## Format
 	uv run ruff format .
 tf-plan:   ## Terraform plan only (never apply outside the final test)
 	cd infra/gcp && terraform init -backend=false && terraform validate
-eval-full eval-final gcp-final-test:   ## Later milestones (PLAN.md §12)
+eval-final gcp-final-test:   ## Later milestones (PLAN.md §12)
 	@echo "'$@' arrives in a later milestone — see PLAN.md §12"; exit 1

@@ -1,5 +1,8 @@
 {
   "lexical": {
     "recall@5": 0.7464
+  },
+  "extractive": {
+    "answerable_correct_rate": 0.8333
   }
 }

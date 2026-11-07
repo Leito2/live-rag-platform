@@ -63,3 +63,64 @@ def test_paraphrases_differ_from_the_plain_question_but_keep_the_ground_truth():
 
 def test_ids_are_unique():
     assert len({q.qid for q in QUESTIONS}) == len(QUESTIONS)
+
+
+# ---- generation evaluation set (M5): multi-hop and unanswerable questions, expected figures ----
+
+from kbgen.questions import generate_eval_questions, stratified_sample  # noqa: E402
+from ragcore.domain.grounding import figures  # noqa: E402
+
+EVAL = generate_eval_questions(SHEET)
+
+
+def of_kind(kind, locale=None):
+    return [q for q in EVAL if q.kind == kind and (locale is None or q.locale == locale)]
+
+
+def test_fact_questions_carry_the_figures_a_correct_answer_must_state():
+    for q in of_kind("simple") + of_kind("paraphrase"):
+        fact = SHEET.products[q.product].facts[q.fact]
+        assert q.expected == frozenset(figures(figure(fact, q.locale))), q.qid
+        assert q.abstain is False
+
+
+def test_multi_hop_questions_need_two_facts_of_one_product():
+    questions = of_kind("multi_hop", "es")
+    assert len(questions) == 4 * len(SHEET.products)
+    for q in questions:
+        assert len(q.expected) >= 1 and q.fact is None
+        facts = [f for f in SHEET.products[q.product].facts if f"-{f}-" in "".join(q.relevant)]
+        assert len(facts) == 2, (q.qid, facts)
+        for doc_id in q.relevant:
+            assert doc_id in ARTICLES and ARTICLES[doc_id].locale == "es"
+
+
+def test_multi_hop_expected_figures_are_those_of_both_facts():
+    q = of_kind("multi_hop", "en")[0]
+    states = [figure(SHEET.products[q.product].facts[f], "en") for f in SHEET.products[q.product].facts]
+    stated = {n for s in states for n in figures(s)}
+    assert q.expected <= stated and len(q.expected) >= 1
+
+
+def test_unanswerable_questions_expect_an_abstention_and_have_no_ground_truth():
+    for locale in ("es", "en"):
+        questions = of_kind("no_answer", locale)
+        assert len(questions) >= 10
+        for q in questions:
+            assert q.abstain is True and not q.relevant and not q.expected and q.locale == locale
+
+
+def test_the_generation_set_has_every_answerable_kind_but_not_the_literal_exact_term_queries():
+    assert {q.kind for q in EVAL} == {"simple", "paraphrase", "multi_hop", "no_answer"}
+    assert len({q.qid for q in EVAL}) == len(EVAL)
+
+
+def test_a_stratified_sample_is_deterministic_and_keeps_the_mix():
+    first = stratified_sample(EVAL, 60, seed=7)
+
+    assert stratified_sample(EVAL, 60, seed=7) == first
+    assert stratified_sample(EVAL, 60, seed=8) != first
+    assert len(first) == 60 and len({q.qid for q in first}) == 60
+    counts = Counter(q.kind for q in first)
+    assert set(counts) == {"simple", "paraphrase", "multi_hop", "no_answer"}
+    assert counts["no_answer"] >= 6 and counts["multi_hop"] >= 6

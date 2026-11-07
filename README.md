@@ -170,6 +170,95 @@ One lesson from measuring end to end: the first run showed 2.7 s per request. No
 slow: the gateway's own `.env` pointed its rate limiter at a Redis host that only exists in its Compose
 stack, and every request waited for DNS and connection timeouts. A unit test would never have shown it.
 
+### The agentic RAG graph
+
+**Concept.** A plain RAG pipeline retrieves some text and asks the model to answer, whatever came back. An
+*agentic* one makes decisions on the way: is what I retrieved actually useful? If not, can I search again
+with other words? Is my answer supported by what I read? And if nothing supports it, it says so.
+
+```
+retrieve -> grade --(some relevant)--> generate -> check -> done
+              |  (none)                              |
+              v                                      +-- fails --> retract
+          rewrite once -> retrieve again
+              |  (still none)
+              v
+           abstain -> done
+```
+
+**How it works here.**
+- **grade**: one model call scores all the retrieved chunks at once (not one call per chunk) and keeps the
+  useful ones. An unreadable reply keeps everything and is counted, rather than abstaining over a formatting slip.
+- **rewrite**: if nothing was useful, the model rephrases the question once (synonyms, the official term for
+  the product) and the search runs again. The limit is configurable.
+- **generate**: the answer is written only from the kept sources, numbered `[1]`, `[2]`, and streamed as it is produced.
+- **check**: see the next section.
+- Every answer closes with the date of the most recent source it cited, so freshness is visible to the user.
+
+**Technical details.** The graph is LangGraph; nodes write the same SSE events as the basic RAG (they go out
+through LangGraph's custom stream), so the API and the UI did not change. Three switches exist to measure what
+each stage costs and buys: `GRADE`, `VERIFY`, `MAX_REWRITES`, plus `AGENT=basic` for the one-shot version.
+Cancelling the request cancels the node that is running, and with it the model call.
+
+### Why the system abstains
+
+The promise is **cite or abstain**. The system answers only when it can point at a source, and otherwise says
+it does not know. There are three ways to end up abstaining:
+
+1. **No relevant sources**: the retrieved chunks did not help, even after one rewrite. The model is never asked to generate.
+2. **Uncited answer**: the model wrote an answer that cites nothing. It is retracted.
+3. **Ungrounded answer**: a sentence states a number that none of the sources states. It is retracted.
+
+The third check needs no model. In this domain (fees, limits, deadlines) the typical failure of a generated
+answer is a wrong figure, and a wrong figure is checkable with plain code: every number in the answer must
+appear in the sources (`5.000` and `5,000` count as the same number). It is free, deterministic and adds no
+latency. What it cannot judge is a sentence with no figures; an NLI model could, and the port for it is left
+open. The check can be switched off to measure its benefit.
+
+**Stream, then retract.** Tokens are streamed while the model writes, which keeps the first token fast, but the
+check can only run on the complete answer. So the user may briefly see text that is then taken back with a
+`retract` event, which replaces it with the abstention. The alternative, verifying first, delays every answer.
+The retraction rate is measured; if it is high, the default flips (ADR-0005).
+
+### Evaluation harness
+
+**What is measured.** Questions are generated from the same product sheet as the articles, so every answer is
+known in advance. Kinds: plain, colloquial with typos, **multi-hop** (two facts in one question) and
+**unanswerable** (a mortgage when only personal loans exist, bitcoin fees, the weather). Per answer:
+
+| Metric | How it is computed |
+|---|---|
+| Correct | the expected figures appear in the final text; for unanswerable questions, the system abstained |
+| Abstention precision / recall / F1 | positives are the unanswerable questions |
+| False abstention | abstained on a question the KB answers |
+| Cites | an answer that stays on screen has at least one citation |
+| Citation precision | cited articles that are in the ground truth |
+| Figure hallucination | a number outside the ground-truth articles was shown, even if retracted afterwards |
+| TTFT, total latency, tokens | from the `done` event |
+
+None of these needs a judge model. The harness runs the same questions through several configurations of one
+system (`basic`, `agent`, `agent-noverify`, `agent-nograde`) so each stage's cost and benefit can be read off the table.
+
+**Two ways to run it.**
+- `make eval` runs in CI with no model: the whole agent with a deterministic *extractive reader* (it grades by
+  word overlap and answers by quoting the best sources) over an in-memory index. It checks the pipeline's
+  **shape** (answers cite, nothing errors, unanswerable questions abstain) and fails if the correctness it
+  reaches drops more than 2 points. On the 60-question sample it answers every plain and colloquial question
+  correctly, abstains on every unanswerable one, and gets 1 of 3 multi-hop questions right (it only quotes the
+  two best sources). It says nothing about the quality of a language model.
+- `make eval-full` runs against the real stack (Qdrant, the e5 model, the gateway) with a real model, records
+  numbers only (never document or answer text) to a JSONL file and to MLflow if it is installed, and writes
+  the comparison table. **Not yet run with a real model**: it needs a local LLM (Ollama) that has not been
+  installed. With the gateway's mock model the run only proves the plumbing.
+
+### Judge validation
+
+Some qualities (is every claim supported, not just every number) need a judge model. A judge is only trusted
+if it agrees with a person: `make eval-full` writes 60 answers to `to_label.csv`, you fill in `yes`/`no`, and
+`make judge-kappa` computes Cohen's kappa between your labels and the judge's. The judge counts for
+conclusions only if kappa >= 0.6, a threshold fixed before measuring; below it, its numbers are reported as
+signals. **Status: pending**, it needs the real model run and 60 human labels.
+
 ## Part V — Proof
 ## Part VI — Run It Yourself
 
@@ -184,6 +273,8 @@ make freshness-demo                 # 20 probes, prints p50/p95 of edit -> retri
 make reindex                        # blue/green re-index (new Qdrant collection + alias swap)
 make api                            # query API on :8001 (UI at /, POST /ask streams SSE)
 make ttft-demo                      # question -> answer over the real stack, prints time to first token
+make eval-full                      # basic vs agent vs ablations on the real stack (needs a model behind the gateway)
+make judge-kappa                    # agreement between your 60 labels and the LLM judge
 make eval                           # retrieval gate (no services needed)
 make eval-retrieval                 # Qdrant vs pgvector comparison table (needs Docker + the model)
 ```

@@ -41,3 +41,22 @@ def test_exact_terms_are_where_lexical_search_is_supposed_to_shine():
     report = lexical_report(build_lexical_index(SHEET), QUESTIONS)
 
     assert report.by_kind["exact_term"][METRIC] > 0.7
+
+
+def test_the_whole_agent_keeps_its_shape_with_an_extractive_reader_instead_of_a_model():
+    """CI cannot run an LLM, but it can run the pipeline: answers cite, nothing errors, abstention fires."""
+    from rag_eval.gate import extractive_summary, shape_invariants
+
+    summary = extractive_summary(SHEET)
+
+    assert all(shape_invariants(summary).values()), shape_invariants(summary)
+    baseline = json.loads(BASELINE_PATH.read_text())["extractive"]["answerable_correct_rate"]
+    assert check(summary["answerable_correct_rate"], baseline, name="extractive").passed
+
+
+def test_the_shape_check_notices_when_answers_stop_citing():
+    from rag_eval.gate import shape_invariants
+
+    broken = {"cite_rate": 0.7, "error_rate": 0.0, "abstention": {"recall": 1.0}}
+
+    assert shape_invariants(broken)["every answer cites"] is False

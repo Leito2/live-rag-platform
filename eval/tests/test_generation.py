@@ -1,0 +1,142 @@
+"""Seam 4 (M5): turning a stream of answer events into scores (PLAN.md §6.2). No model, no services."""
+import pytest
+
+from kbgen.questions import Question
+from rag_eval.generation import collect_answer, score, summarize
+from ragcore.domain.contracts import SSEEvent, StreamEvent
+
+pytestmark = pytest.mark.anyio
+
+CORPUS = {
+    "limit-faq": "El límite diario de transferencias es USD 5.000.",
+    "fee-faq": "La comisión internacional es 2%.",
+    "other-faq": "Otro dato: 77 días.",
+}
+
+
+def question(kind="simple", relevant=("limit-faq",), expected=("5000",), abstain=False, qid="q"):
+    return Question(qid, "¿?", "es", kind, "p", None, None, frozenset(relevant), frozenset(expected), abstain)
+
+
+def stream(*events):
+    async def gen():
+        for name, data in events:
+            yield StreamEvent(name, data)
+
+    return gen()
+
+
+def done(**kw):
+    return (SSEEvent.DONE, {"abstained": False, "reason": None, "ttft_ms": 100.0, "total_ms": 300.0,
+                            "tokens_in": 50, "tokens_out": 10, "rewrites": 0, **kw})
+
+
+def cited(*doc_ids):
+    return (SSEEvent.CITATIONS, {"citations": [{"n": i, "doc_id": d} for i, d in enumerate(doc_ids, 1)]})
+
+
+async def answer(*events, q=None):
+    return await collect_answer((q or question()).qid, stream(*events))
+
+
+async def test_collecting_joins_tokens_and_reads_citations_and_the_done_metrics():
+    a = await answer((SSEEvent.TOKEN, {"text": "Son USD "}), (SSEEvent.TOKEN, {"text": "5.000 [1]."}),
+                     cited("limit-faq"), done())
+
+    assert a.text == a.streamed == "Son USD 5.000 [1]."
+    assert [c["doc_id"] for c in a.citations] == ["limit-faq"]
+    assert (a.ttft_ms, a.total_ms, a.tokens_out, a.abstained, a.retracted) == (100.0, 300.0, 10, False, False)
+
+
+async def test_a_retract_replaces_the_final_text_but_keeps_what_was_streamed():
+    a = await answer((SSEEvent.TOKEN, {"text": "USD 8.000 [1]."}),
+                     (SSEEvent.RETRACT, {"text": "No sé.", "reason": "ungrounded"}), cited(),
+                     done(abstained=True, reason="ungrounded"))
+
+    assert a.text == "No sé." and a.streamed == "USD 8.000 [1]."
+    assert a.retracted and a.abstained and a.reason == "ungrounded"
+
+
+async def test_an_error_event_is_recorded_and_the_stream_has_no_done():
+    a = await answer((SSEEvent.TOKEN, {"text": "x"}), (SSEEvent.ERROR, {"code": "provider_unavailable"}))
+
+    assert a.error == "provider_unavailable" and a.ttft_ms is None
+
+
+async def test_a_correct_cited_answer_scores_as_correct_with_full_citation_precision():
+    a = await answer((SSEEvent.TOKEN, {"text": "USD 5,000 [1]."}), cited("limit-faq"), done())
+
+    s = score(question(), a, CORPUS)
+
+    assert s.correct and not s.false_abstention and s.cited and s.citation_precision == 1.0
+    assert not s.figure_hallucination
+
+
+async def test_all_expected_figures_are_needed_for_a_multi_hop_answer():
+    q = question("multi_hop", ("limit-faq", "fee-faq"), ("5000", "2"))
+    only_one = await answer((SSEEvent.TOKEN, {"text": "USD 5.000 [1]."}), cited("limit-faq"), done(), q=q)
+    both = await answer((SSEEvent.TOKEN, {"text": "USD 5.000 [1] y 2% [2]."}), cited("limit-faq", "fee-faq"),
+                        done(), q=q)
+
+    assert not score(q, only_one, CORPUS).correct
+    assert score(q, both, CORPUS).correct
+
+
+async def test_abstaining_on_an_answerable_question_is_a_false_abstention():
+    a = await answer((SSEEvent.TOKEN, {"text": "No sé."}), cited(), done(abstained=True, reason="x"))
+
+    s = score(question(), a, CORPUS)
+
+    assert s.false_abstention and not s.correct
+
+
+async def test_abstaining_on_an_unanswerable_question_is_correct_and_answering_is_a_miss():
+    q = question("no_answer", (), (), abstain=True)
+    abstained = await answer((SSEEvent.TOKEN, {"text": "No sé."}), cited(), done(abstained=True), q=q)
+    answered = await answer((SSEEvent.TOKEN, {"text": "USD 5.000 [1]."}), cited("limit-faq"), done(), q=q)
+
+    assert score(q, abstained, CORPUS).correct
+    s = score(q, answered, CORPUS)
+    assert s.missed_abstention and not s.correct
+
+
+async def test_citing_a_document_outside_the_ground_truth_lowers_citation_precision():
+    text = (SSEEvent.TOKEN, {"text": "USD 5.000 [1] [2]."})
+    a = await answer(text, cited("limit-faq", "other-faq"), done())
+
+    assert score(question(), a, CORPUS).citation_precision == 0.5
+
+
+async def test_a_figure_outside_the_ground_truth_articles_counts_as_a_hallucination_even_if_retracted():
+    a = await answer((SSEEvent.TOKEN, {"text": "USD 8.000 [1]."}),
+                     (SSEEvent.RETRACT, {"text": "No sé.", "reason": "ungrounded"}), cited(),
+                     done(abstained=True, reason="ungrounded"))
+
+    s = score(question(), a, CORPUS)
+
+    assert s.figure_hallucination and s.retracted and s.false_abstention
+
+
+async def test_the_summary_aggregates_correctness_abstention_and_latency():
+    ok = question(qid="a")
+    na = question("no_answer", (), (), abstain=True, qid="b")
+    miss = question("no_answer", (), (), abstain=True, qid="c")
+    answers = [
+        (ok, await answer((SSEEvent.TOKEN, {"text": "USD 5.000 [1]."}), cited("limit-faq"),
+                          done(ttft_ms=100.0, total_ms=200.0), q=ok)),
+        (na, await answer((SSEEvent.TOKEN, {"text": "No sé."}), cited(),
+                          done(abstained=True, ttft_ms=300.0, total_ms=400.0), q=na)),
+        (miss, await answer((SSEEvent.TOKEN, {"text": "USD 5.000 [1]."}), cited("limit-faq"),
+                            done(ttft_ms=500.0, total_ms=600.0), q=miss)),
+    ]
+
+    summary = summarize([(q, a, score(q, a, CORPUS)) for q, a in answers])
+
+    assert summary["n"] == 3
+    assert summary["correct_rate"] == pytest.approx(2 / 3)
+    assert summary["answerable_correct_rate"] == 1.0
+    # abstention: positives = 2 unanswerable; predicted abstain = 1 (and it was right)
+    assert summary["abstention"] == {"precision": 1.0, "recall": 0.5, "f1": pytest.approx(2 / 3)}
+    assert summary["cite_rate"] == 1.0
+    assert summary["ttft_ms"]["p50"] == 300.0 and summary["total_ms"]["p95"] == 600.0
+    assert summary["by_kind"]["no_answer"]["correct_rate"] == 0.5

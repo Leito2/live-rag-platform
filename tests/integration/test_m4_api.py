@@ -39,6 +39,12 @@ ROUTES = """aliases:
       - { provider: mock, model: "mock-fast" }
     max_tokens: 256
     semantic_cache: false
+  judge:
+    chain:
+      - { provider: mock, model: "mock-judge" }
+    max_tokens: 16
+    cache: false
+    semantic_cache: false
 """
 
 
@@ -91,7 +97,7 @@ def gateway(tmp_path_factory):
     key = "gw_rag-api_" + secrets.token_urlsafe(24).replace("-", "a").replace("_", "b")
     (work / "clients.yaml").write_text(
         "clients:\n  rag-api: { key_sha256: \"" + hashlib.sha256(key.encode()).hexdigest()
-        + "\", rpm: 100000, budget_usd_per_day: 0, allowed_aliases: [fast] }\n"
+        + "\", rpm: 100000, budget_usd_per_day: 0, allowed_aliases: [fast, judge] }\n"
     )
     (work / "routes.yaml").write_text(ROUTES)
     env = {**os.environ, "GW_ENV": "dev", "GW_CLIENTS_FILE": str(work / "clients.yaml"),
@@ -198,3 +204,25 @@ def test_ttft_is_measured_over_twenty_questions(api):
     path.write_text(json.dumps(merged, indent=2), encoding="utf-8")
     print(f"\nTTFT [{api.mode}]", json.dumps(result))
     assert result["server_ttft_ms"]["p95"] < 3000
+
+
+@pytest.mark.anyio
+async def test_the_evaluation_harness_runs_end_to_end_on_the_real_stack(kb, gateway, tmp_path):
+    """M5 plumbing: `make eval-full` on the gateway's mock model (the numbers mean nothing, the flow must)."""
+    from rag_eval.full import run_full
+
+    url, key = gateway
+    env = {"QDRANT_URL": QDRANT_URL, "GATEWAY_URL": url, "GATEWAY_API_KEY": key, "GATEWAY_ALIAS": "fast",
+           "JUDGE_ALIAS": "judge", "MODEL_DIR": "models/multilingual-e5-small"}
+
+    summaries = await run_full(env, n=12, seed=7, configs=["basic", "agent"], out=tmp_path, judge=True,
+                               make_label_sheet=True)
+
+    assert set(summaries) == {"basic", "agent"}
+    for summary in summaries.values():
+        assert summary["n"] == 12 and summary["error_rate"] == 0.0
+        assert summary["ttft_ms"]["p95"] > 0
+    runs = [json.loads(line) for line in (tmp_path / "runs.jsonl").read_text().splitlines()]
+    assert [r["name"] for r in runs] == ["basic", "agent"] and "correct_rate" in runs[0]["metrics"]
+    assert "| agent |" in (tmp_path / "summary.md").read_text()
+    assert (tmp_path / "to_label.csv").exists() and (tmp_path / "judged.json").exists()
