@@ -9,6 +9,7 @@ dependencies = ["pydantic>=2.8"]
 qdrant = ["qdrant-client>=1.13,<1.14"]  # keep within one minor of the server image (qdrant/qdrant:v1.13.4)
 pg = ["psycopg[binary]>=3.2"]
 gateway = ["httpx>=0.27"]
+agent = ["langgraph>=0.4"]
 onnx = ["onnxruntime>=1.19", "tokenizers>=0.20", "numpy>=1.26"]
 
 [build-system]

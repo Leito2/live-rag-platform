@@ -16,6 +16,7 @@ import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -112,18 +113,20 @@ def gateway(tmp_path_factory):
         process.wait(15)
 
 
-@pytest.fixture(scope="module")
-def api(kb, gateway):
+@pytest.fixture(scope="module", params=["graph", "basic"])
+def api(request, kb, gateway):
+    """The API in both modes: the LangGraph agent (default) and the basic one-retrieval-one-generation RAG."""
     from rag_api.main import build_app
 
     url, key = gateway
+    port = API_PORT + ("graph", "basic").index(request.param)
     app = build_app({"QDRANT_URL": QDRANT_URL, "GATEWAY_URL": url, "GATEWAY_API_KEY": key,
-                     "MODEL_DIR": "models/multilingual-e5-small"})
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=API_PORT, log_level="error"))
+                     "MODEL_DIR": "models/multilingual-e5-small", "AGENT": request.param})
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
-    wait_http(f"http://127.0.0.1:{API_PORT}/healthz", 30)
-    yield f"http://127.0.0.1:{API_PORT}"
+    wait_http(f"http://127.0.0.1:{port}/healthz", 30)
+    yield SimpleNamespace(url=f"http://127.0.0.1:{port}", mode=request.param)
     server.should_exit = True
     thread.join(10)
 
@@ -145,7 +148,8 @@ def ask(base, question, **extra):
 
 
 def test_a_spanish_question_streams_status_tokens_citations_and_done(api):
-    events, first_token = ask(api, "¿Qué valor tiene el límite diario de transferencias en Transferencias?")
+    question = "¿Qué valor tiene el límite diario de transferencias en Transferencias?"
+    events, first_token = ask(api.url, question)
 
     names = [n for n, _ in events]
     assert names[0] == "status" and names[-1] == "done"
@@ -160,7 +164,7 @@ def test_a_spanish_question_streams_status_tokens_citations_and_done(api):
 
 
 def test_an_english_question_is_answered_from_english_articles(api):
-    events, _ = ask(api, "What is the card replacement fee?")
+    events, _ = ask(api.url, "What is the card replacement fee?")
 
     citations = next(d for n, d in events if n == "citations")["citations"]
     assert citations and all(c["doc_id"].endswith("-en") for c in citations)
@@ -172,7 +176,7 @@ def test_ttft_is_measured_over_twenty_questions(api):
                  "How long does a loan approval take?", "¿Cuál es la comisión mensual de la cuenta?"] * 5
     client_ms, server_ms, retrieve_ms = [], [], []
     for question in questions:
-        events, first_token = ask(api, question)
+        events, first_token = ask(api.url, question)
         done = events[-1][1]
         client_ms.append(first_token * 1000)
         server_ms.append(done["ttft_ms"])
@@ -188,6 +192,9 @@ def test_ttft_is_measured_over_twenty_questions(api):
               "retrieve_ms": {"p50": statistics.median(retrieve_ms), "p95": p(retrieve_ms, 95)}}
     out = Path("docs/results/m4")
     out.mkdir(parents=True, exist_ok=True)
-    (out / "ttft.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-    print("\nTTFT", json.dumps(result))
+    path = out / "ttft.json"
+    merged = json.loads(path.read_text()) if path.exists() and api.mode != "graph" else {}
+    merged[api.mode] = result  # "graph" runs first and starts the file over; "basic" adds its entry
+    path.write_text(json.dumps(merged, indent=2), encoding="utf-8")
+    print(f"\nTTFT [{api.mode}]", json.dumps(result))
     assert result["server_ttft_ms"]["p95"] < 3000

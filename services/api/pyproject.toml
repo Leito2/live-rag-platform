@@ -3,7 +3,7 @@ name = "rag-api"
 version = "0.1.0"
 description = "Query API: question in, SSE stream out (status, tokens, citations, done); runs the RAG use case (PLAN.md §5)."
 requires-python = ">=3.12"
-dependencies = ["ragcore[qdrant,pg,onnx,gateway]", "fastapi>=0.115", "uvicorn>=0.30", "httpx>=0.27"]
+dependencies = ["ragcore[qdrant,pg,onnx,gateway,agent]", "fastapi>=0.115", "uvicorn>=0.30", "httpx>=0.27"]
 
 [build-system]
 requires = ["hatchling"]
