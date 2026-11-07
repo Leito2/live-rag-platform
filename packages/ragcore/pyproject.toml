@@ -8,6 +8,7 @@ dependencies = ["pydantic>=2.8"]
 [project.optional-dependencies]
 qdrant = ["qdrant-client>=1.13,<1.14"]  # keep within one minor of the server image (qdrant/qdrant:v1.13.4)
 pg = ["psycopg[binary]>=3.2"]
+onnx = ["onnxruntime>=1.19", "tokenizers>=0.20", "numpy>=1.26"]
 
 [build-system]
 requires = ["hatchling"]

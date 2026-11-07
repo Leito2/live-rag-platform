@@ -1,0 +1,20 @@
+[project]
+name = "rag-ingest"
+version = "0.1.0"
+description = "Spark Structured Streaming job: kb-changes -> chunk, embed, upsert/delete in Qdrant + pgvector (PLAN.md §4.2)."
+requires-python = ">=3.12"
+dependencies = ["ragcore[qdrant,pg,onnx]", "confluent-kafka>=2.5"]
+
+[project.optional-dependencies]
+# Heavy (~320 MB): installed only in the Spark image, not in the dev environment or CI.
+spark = ["pyspark==3.5.4"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rag_ingest"]
+
+[tool.uv.sources]
+ragcore = { workspace = true }

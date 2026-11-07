@@ -4,18 +4,19 @@ version = "0.1.0"
 description = "Live RAG: Postgres CDC → Spark Structured Streaming → Qdrant/pgvector, agentic RAG with SSE, Haiku on Cloud Run."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["ragcore[qdrant,pg]", "rag-admin", "rag-outbox-relay", "rag-kb"]
+dependencies = ["ragcore[qdrant,pg,onnx]", "rag-admin", "rag-outbox-relay", "rag-ingest", "rag-kb"]
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["packages/*", "services/admin", "services/outbox_relay", "kb"]
+members = ["packages/*", "services/admin", "services/outbox_relay", "ingest/spark", "kb"]
 
 [tool.uv.sources]
 ragcore = { workspace = true }
 rag-admin = { workspace = true }
 rag-outbox-relay = { workspace = true }
+rag-ingest = { workspace = true }
 rag-kb = { workspace = true }
 
 [dependency-groups]
@@ -29,7 +30,7 @@ target-version = "py312"
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["ragcore", "rag_admin", "rag_outbox_relay", "kbgen"]
+known-first-party = ["ragcore", "rag_admin", "rag_outbox_relay", "rag_ingest", "kbgen"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages/ragcore/tests", "services/admin/tests", "services/outbox_relay/tests", "kb/tests", "tests"]

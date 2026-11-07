@@ -3,7 +3,7 @@
 Spark's ``foreachBatch`` is a thin shell around :func:`process_batch`. Everything is idempotent
 (deterministic point ids, versions recorded last), so a retried batch converges on the same state.
 """
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from ragcore.domain.chunks import Chunk, EmbeddedChunk, chunk_markdown
@@ -18,6 +18,49 @@ class BatchResult:
     deleted_docs: int
     stale: int
     chunks_written: int
+
+
+@dataclass(frozen=True)
+class ParsedBatch:
+    events: list[KBChange]
+    invalid: list[tuple[str, str]]  # (raw value, reason): these go to the dead-letter topic
+
+
+def parse_events(values: Sequence[str | bytes]) -> ParsedBatch:
+    """Raw topic values -> events. Bad values never fail the batch: they are reported for the DLQ."""
+    events: list[KBChange] = []
+    invalid: list[tuple[str, str]] = []
+    for value in values:
+        try:
+            text = value.decode() if isinstance(value, bytes) else value
+        except UnicodeDecodeError as exc:
+            invalid.append((repr(value), f"not utf-8: {exc.reason}"))
+            continue
+        try:
+            events.append(KBChange.model_validate_json(text))
+        except ValueError as exc:  # pydantic's ValidationError is a ValueError
+            invalid.append((text, str(exc).splitlines()[0]))
+    return ParsedBatch(events, invalid)
+
+
+def handle_raw_batch(
+    values: Sequence[str | bytes],
+    *,
+    embedder: Embedder,
+    indexes: Sequence[VectorIndex],
+    versions: VersionStore,
+    on_invalid: Callable[[list[tuple[str, str]]], None] = lambda items: None,
+    max_chars: int = 1800,
+    embed_batch: int = 64,
+) -> BatchResult:
+    """What a micro-batch does end to end; Spark's ``foreachBatch`` only calls this."""
+    parsed = parse_events(values)
+    if parsed.invalid:
+        on_invalid(parsed.invalid)
+    return process_batch(
+        parsed.events, embedder=embedder, indexes=indexes, versions=versions, max_chars=max_chars,
+        embed_batch=embed_batch,
+    )
 
 
 def _latest_per_doc(events: Sequence[KBChange]) -> dict[str, KBChange]:

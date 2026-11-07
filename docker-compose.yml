@@ -34,6 +34,7 @@ services:
 
   admin:
     <<: *ingest
+    image: rag/admin:dev
     build: { context: ., dockerfile: infra/python.Dockerfile, args: { PACKAGE: rag-admin } }
     command: ["uvicorn", "rag_admin.main:build_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
     environment: { DATABASE_URL: "postgresql://rag:rag@postgres:5432/rag" }
@@ -43,12 +44,30 @@ services:
 
   outbox-relay:
     <<: *ingest
+    image: rag/outbox-relay:dev
     build: { context: ., dockerfile: infra/python.Dockerfile, args: { PACKAGE: rag-outbox-relay } }
     command: ["python", "-m", "rag_outbox_relay.main"]
     environment: { DATABASE_URL: "postgresql://rag:rag@postgres:5432/rag", KAFKA_BOOTSTRAP: "redpanda:29092" }
     depends_on: { postgres: { condition: service_healthy }, redpanda: { condition: service_healthy } }
     restart: unless-stopped
     mem_limit: 150m
+
+  spark-ingest:
+    <<: *ingest
+    image: rag/spark-ingest:dev
+    build: { context: ., dockerfile: ingest/spark/Dockerfile }
+    environment:
+      DATABASE_URL: "postgresql://rag:rag@postgres:5432/rag"
+      QDRANT_URL: "http://qdrant:6333"
+      KAFKA_BOOTSTRAP: "redpanda:29092"
+      MODEL_DIR: /models/multilingual-e5-small
+    volumes: ["./models:/models:ro", "spark-checkpoint:/checkpoint"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+      qdrant: { condition: service_started }
+    restart: unless-stopped
+    mem_limit: 1500m
 
   redis:
     profiles: ["serve", "full-lite"]
@@ -66,3 +85,6 @@ services:
 
   # Services added per milestone: spark ingest job (M2), api + ui (M4), freshness-probe (M2),
   # prometheus/grafana (M6). Spark uses an image with the Kafka connector JARs baked in (PLAN.md §13, R1).
+
+volumes:
+  spark-checkpoint:
