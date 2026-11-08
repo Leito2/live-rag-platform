@@ -39,8 +39,9 @@ class FakeChat:
         self.pieces, self.fail_after = pieces, fail_after
         self.calls, self.closed = [], False
 
-    async def stream(self, messages, *, max_tokens=None):
+    async def stream(self, messages, *, max_tokens=None, tags=()):
         self.calls.append(list(messages))
+        self.tags = list(tags)
         try:
             for i, piece in enumerate(self.pieces):
                 if self.fail_after is not None and i == self.fail_after:
@@ -164,3 +165,11 @@ def test_language_detection_is_enough_for_the_two_supported_languages():
     assert detect_locale("cuanto cuesta enviar dinero al exterior") == "es"
     assert detect_locale("What is the daily limit for transfers?") == "en"
     assert detect_locale("card replacement fee") == "en"
+
+
+async def test_the_generation_call_is_tagged_with_the_documents_it_was_built_from():
+    hits = [hit("a-es"), hit("b-es"), hit("a-es")]
+
+    _, _, chat = await run(hits=hits)
+
+    assert chat.tags == ["a-es", "b-es"]

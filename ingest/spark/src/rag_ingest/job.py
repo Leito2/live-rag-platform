@@ -8,7 +8,9 @@ import logging
 import os
 import time
 
+from rag_ingest.metrics import IngestMetrics
 from rag_ingest.runtime import build_components
+from ragcore.adapters.prometheus import Registry, serve
 from ragcore.application.indexing import handle_raw_batch
 
 log = logging.getLogger("kb_ingest")
@@ -22,6 +24,8 @@ def main() -> None:
     bootstrap = os.environ["KAFKA_BOOTSTRAP"]
     checkpoint = os.environ.get("CHECKPOINT_DIR", "/checkpoint/kb-ingest")
     components = build_components()
+    metrics = IngestMetrics(Registry())
+    serve(metrics.registry, int(os.environ.get("METRICS_PORT", "9108")))
 
     spark = (
         SparkSession.builder.master("local[2]").appName("kb-ingest")
@@ -44,11 +48,18 @@ def main() -> None:
         if not values:
             return
         started = time.perf_counter()
-        result = handle_raw_batch(
-            values, embedder=components.embedder, indexes=components.indexes,
-            versions=components.versions, on_invalid=to_dlq,
-        )
-        log.info("batch %d: %s in %.2fs", batch_id, result, time.perf_counter() - started)
+        try:
+            result = handle_raw_batch(
+                values, embedder=components.embedder, indexes=components.indexes,
+                versions=components.versions, on_invalid=to_dlq,
+                invalidator=components.invalidator,
+            )
+        except Exception:
+            metrics.failed()  # Spark retries the batch; the alert looks at this counter
+            raise
+        seconds = time.perf_counter() - started
+        metrics.observe(result, seconds=seconds, now_ns=time.time_ns())
+        log.info("batch %d: %s in %.2fs", batch_id, result, seconds)
 
     stream = (
         spark.readStream.format("kafka")

@@ -36,9 +36,13 @@ class ChatModel(Protocol):
     """Always reached through llm-gateway (ADR-6). Closing the iterator must cancel the upstream call."""
 
     def stream(
-        self, messages: Sequence[ChatMessage], *, max_tokens: int | None = None
+        self, messages: Sequence[ChatMessage], *, max_tokens: int | None = None, tags: Sequence[str] = ()
     ) -> AsyncIterator[ChatChunk]:
-        """Raises ``ChatError`` if the call fails before or during the stream."""
+        """Raises ``ChatError`` if the call fails before or during the stream.
+
+        ``tags`` are the documents the answer is built from: the gateway files a cached answer under them so
+        it can drop it when one changes (ADR-0003).
+        """
         ...
 
 
@@ -56,3 +60,9 @@ class VersionStore(Protocol):
         ...
 
     def set_many(self, versions: Mapping[str, int]) -> None: ...
+
+
+class CacheInvalidator(Protocol):
+    """Drops the cached answers that cite any of these documents (ADR-0003). Raises if it cannot."""
+
+    def invalidate(self, doc_ids: Sequence[str]) -> None: ...

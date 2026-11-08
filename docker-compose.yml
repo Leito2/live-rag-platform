@@ -61,6 +61,10 @@ services:
       QDRANT_URL: "http://qdrant:6333"
       KAFKA_BOOTSTRAP: "redpanda:29092"
       MODEL_DIR: /models/multilingual-e5-small
+      # ADR-0003: drop cached answers after each batch is indexed. Off unless both are set (profile `ingest`
+      # has no gateway); only meaningful with the `full-lite` profile and the semantic cache turned on.
+      GATEWAY_URL: "${CACHE_GATEWAY_URL:-}"
+      GATEWAY_API_KEY: "${GATEWAY_API_KEY:-}"
     volumes: ["./models:/models:ro", "spark-checkpoint:/checkpoint"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -100,7 +104,49 @@ services:
     ports: ["${API_PORT:-8001}:8000"]
     mem_limit: 450m
 
-  # Services added per milestone: prometheus/grafana (M6). Spark uses an image with the Kafka connector JARs baked in (PLAN.md §13, R1).
+  freshness-probe:
+    <<: *ingest
+    image: rag/freshness-probe:dev
+    build: { context: ., dockerfile: infra/python.Dockerfile, args: { PACKAGE: rag-freshness } }
+    command: ["python", "-m", "rag_freshness.main", "--every", "30"]
+    environment:
+      ADMIN_URL: "http://admin:8000"
+      DATABASE_URL: "postgresql://rag:rag@postgres:5432/rag"
+      QDRANT_URL: "http://qdrant:6333"
+      MODEL_DIR: /models/multilingual-e5-small
+    volumes: ["./models:/models:ro"]
+    depends_on: { admin: { condition: service_started }, spark-ingest: { condition: service_started } }
+    restart: unless-stopped
+    mem_limit: 250m
+
+  # Observability (M6, PLAN.md §8): profile full-lite only. Dashboards K1-K3 and the alert rules are files, so
+  # the stack needs no clicking. The gateway's /metrics needs observability/admin.key (git-ignored).
+  prometheus:
+    profiles: ["full-lite", "obs"]   # obs = make obs-demo: only API + Qdrant + these two, mock model
+    image: prom/prometheus:v3.1.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=2d"]
+    volumes:
+      - ${PROMETHEUS_CONFIG:-./observability/prometheus.yml}:/etc/prometheus/prometheus.yml:ro
+      - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ${PROMETHEUS_ADMIN_KEY:-./observability/admin.key}:/etc/prometheus/admin.key:ro
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["${PROMETHEUS_PORT:-9090}:9090"]
+    mem_limit: 300m
+
+  grafana:
+    profiles: ["full-lite", "obs"]
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"        # local demo only: never publish this port
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/k1-freshness.json
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    depends_on: { prometheus: { condition: service_started } }
+    mem_limit: 200m
+
 
 volumes:
   spark-checkpoint:

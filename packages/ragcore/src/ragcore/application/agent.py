@@ -22,7 +22,7 @@ from typing import TypedDict
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
-from ragcore.application.rag import ABSTENTION, build_messages, cited_sources
+from ragcore.application.rag import ABSTENTION, build_messages, cited_sources, source_tags
 from ragcore.application.retrieval import retrieve
 from ragcore.domain.chat import ChatChunk, ChatError, ChatMessage, detect_locale
 from ragcore.domain.contracts import AskRequest, SSEEvent, StreamEvent
@@ -164,7 +164,8 @@ def _build_graph(
         emit(SSEEvent.STATUS, state="generating")
         text = ""
         messages = build_messages(request.question, state["relevant"], locale)
-        async with aclosing(chat.stream(messages, max_tokens=config.max_tokens)) as stream:
+        sources = source_tags(state["relevant"])
+        async with aclosing(chat.stream(messages, max_tokens=config.max_tokens, tags=sources)) as stream:
             async for piece in stream:
                 run.add_usage(piece)
                 if not piece.text:

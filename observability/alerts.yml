@@ -1,0 +1,39 @@
+# The four alerts of PLAN.md §8. Thresholds are starting points; the README records what the real runs showed.
+groups:
+  - name: live-rag
+    rules:
+      - alert: FreshnessP95High
+        expr: histogram_quantile(0.95, sum by (le, index) (rate(rag_freshness_seconds_bucket[10m]))) > 30
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "Edits take more than 30 s to become retrievable in {{ $labels.index }}"
+
+      - alert: IngestLagGrowing
+        expr: deriv(rag_ingest_last_lag_seconds[10m]) > 0.05 and rag_ingest_last_lag_seconds > 15
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "The ingest lag keeps growing: Spark is not keeping up (or is stuck)"
+
+      - alert: IngestBatchesFailing
+        expr: increase(rag_ingest_batch_failures_total[10m]) > 0
+        for: 0m
+        labels: { severity: warn }
+        annotations:
+          summary: "Micro-batches are failing; Spark retries them but something is down"
+
+      - alert: RetractionRateHigh
+        expr: >
+          sum(increase(rag_retractions_total[15m])) / clamp_min(sum(increase(rag_answers_total[15m])), 1) > 0.2
+        for: 10m
+        labels: { severity: warn }
+        annotations:
+          summary: "More than 20% of the answers are retracted after streaming; consider verifying before streaming (ADR-0005)"
+
+      - alert: GatewayBudgetAbove80Percent
+        expr: gw_budget_remaining_usd{scope="run"} < 0.2 * on() max_over_time(gw_budget_remaining_usd{scope="run"}[1d])
+        for: 5m
+        labels: { severity: warn }
+        annotations:
+          summary: "Less than 20% of the gateway budget is left"

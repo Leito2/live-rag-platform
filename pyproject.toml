@@ -32,6 +32,9 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+[tool.ruff.lint.per-file-ignores]
+"observability/build_dashboards.py" = ["E501"]  # dashboard queries read better on one line
+
 [tool.ruff.lint.isort]
 known-first-party = ["ragcore", "rag_admin", "rag_outbox_relay", "rag_ingest", "rag_freshness", "kbgen", "rag_eval", "rag_api"]
 

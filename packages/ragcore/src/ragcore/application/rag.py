@@ -44,6 +44,11 @@ def build_messages(question: str, hits: list[SearchHit], locale: str) -> list[Ch
     ]
 
 
+def source_tags(hits: list[SearchHit]) -> list[str]:
+    """The documents an answer is built from, once each and in rank order: its cache tags (ADR-0003)."""
+    return list(dict.fromkeys(h.chunk.doc_id for h in hits))
+
+
 def cited_sources(text: str, hits: list[SearchHit]) -> list[int]:
     numbers = {int(n) for n in _CITATION.findall(text)}
     return sorted(n for n in numbers if 1 <= n <= len(hits))
@@ -94,7 +99,7 @@ async def ask(
     text, ttft_ms, usage = "", None, ChatChunk()
     try:
         async with aclosing(chat.stream(build_messages(request.question, hits, locale),
-                                        max_tokens=max_tokens)) as stream:
+                                        max_tokens=max_tokens, tags=source_tags(hits))) as stream:
             async for piece in stream:
                 if piece.prompt_tokens is not None or piece.completion_tokens is not None:
                     usage = piece

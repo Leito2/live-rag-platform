@@ -1,0 +1,20 @@
+# make obs-demo: API and gateway run on the host (mock model, no Spark/Redpanda/Ollama), Prometheus in Docker.
+# K1 (freshness, ingest) stays empty here; K2 and K3 fill up. Ports match scripts/obs_demo.py.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: rag-api
+    static_configs:
+      - targets: ["host.docker.internal:18004"]
+  - job_name: llm-gateway
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/admin.key
+    static_configs:
+      - targets: ["host.docker.internal:18091"]

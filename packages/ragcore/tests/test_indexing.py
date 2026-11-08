@@ -180,3 +180,66 @@ def test_embeddings_are_requested_in_batches_of_at_most_the_configured_size(env)
     run([upsert(body=body)], env, embed_batch=4)
 
     assert [len(b) for b in embedder.batches] == [4, 4, 2]
+
+
+class RecordingInvalidator:
+    """Remembers what it was asked and what the indexes held at that moment (ADR-0003: index first)."""
+
+    def __init__(self, qdrant, fail=False):
+        self.calls, self.fail, self.qdrant = [], fail, qdrant
+
+    def invalidate(self, doc_ids):
+        if self.fail:
+            raise ConnectionError("gateway down")
+        self.calls.append((sorted(doc_ids), self.qdrant.chunks_of("a")))
+
+
+def test_the_cache_is_invalidated_only_after_the_indexes_hold_the_new_version(env):
+    _, qdrant, _, _ = env
+    cache = RecordingInvalidator(qdrant)
+
+    run([upsert(), upsert(doc_id="b")], env, invalidator=cache)
+
+    assert cache.calls == [(["a", "b"], [0, 1, 2])]
+
+
+def test_deleted_articles_are_invalidated_too(env):
+    _, qdrant, _, _ = env
+    run([upsert()], env)
+    cache = RecordingInvalidator(qdrant)
+
+    run([delete()], env, invalidator=cache)
+
+    assert cache.calls == [(["a"], [])]
+
+
+def test_stale_and_replayed_events_do_not_touch_the_cache(env):
+    _, qdrant, _, _ = env
+    run([upsert()], env)
+    cache = RecordingInvalidator(qdrant)
+
+    run([upsert()], env, invalidator=cache)
+
+    assert cache.calls == []
+
+
+def test_a_failed_invalidation_records_no_version_so_the_replay_invalidates_again(env):
+    _, qdrant, _, versions = env
+    with pytest.raises(ConnectionError):
+        run([upsert()], env, invalidator=RecordingInvalidator(qdrant, fail=True))
+    assert versions.data == {}
+
+    cache = RecordingInvalidator(qdrant)
+    run([upsert()], env, invalidator=cache)
+
+    assert cache.calls == [(["a"], [0, 1, 2])] and versions.data == {"a": 1}
+
+
+def test_the_result_reports_the_oldest_commit_so_the_caller_can_measure_lag(env):
+    first = upsert(doc_id="a").model_copy(update={"ts_commit_ns": 500})
+    second = upsert(doc_id="b").model_copy(update={"ts_commit_ns": 900})
+
+    result = run([second, first], env)
+
+    assert result.oldest_commit_ns == 500
+    assert run([], env).oldest_commit_ns is None

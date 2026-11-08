@@ -8,6 +8,7 @@ from pathlib import Path
 
 from qdrant_client import QdrantClient
 
+from ragcore.adapters.gateway_cache import GatewayCacheInvalidator
 from ragcore.adapters.onnx_embedder import OnnxEmbedder
 from ragcore.adapters.pg_versions import PgVersionStore
 from ragcore.adapters.pgvector_index import PgVectorIndex
@@ -23,6 +24,7 @@ class Components:
     embedder: OnnxEmbedder
     indexes: list
     versions: PgVersionStore
+    invalidator: GatewayCacheInvalidator | None = None
 
 
 def ensure_live_alias(client: QdrantClient, alias: str = LIVE_ALIAS, first: str = FIRST_COLLECTION) -> None:
@@ -32,6 +34,14 @@ def ensure_live_alias(client: QdrantClient, alias: str = LIVE_ALIAS, first: str 
     index = QdrantIndex(client, first, DIM)
     index.ensure_collection()
     index.swap_alias(alias, first)
+
+
+def build_invalidator(env: dict[str, str]) -> GatewayCacheInvalidator | None:
+    """The semantic cache lives in llm-gateway; without a URL and a key there is nothing to invalidate."""
+    url, key = env.get("GATEWAY_URL"), env.get("GATEWAY_API_KEY")
+    if not url or not key or env.get("CACHE_INVALIDATION", "on") == "off":
+        return None
+    return GatewayCacheInvalidator(url, key)
 
 
 def build_components(env: dict[str, str] | None = None) -> Components:
@@ -46,4 +56,5 @@ def build_components(env: dict[str, str] | None = None) -> Components:
                               model_dir / "tokenizer.json", threads=int(env.get("ONNX_THREADS", "2"))),
         indexes=[QdrantIndex(client, LIVE_ALIAS, DIM), PgVectorIndex(dsn)],
         versions=PgVersionStore(dsn),
+        invalidator=build_invalidator(env),
     )

@@ -89,7 +89,7 @@ class JudgeChat:
     def __init__(self, reply):
         self.reply = reply
 
-    async def stream(self, messages, *, max_tokens=None):
+    async def stream(self, messages, *, max_tokens=None, tags=()):
         self.messages = list(messages)
         yield ChatChunk(text=self.reply)
 

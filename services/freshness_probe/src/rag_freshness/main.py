@@ -17,9 +17,11 @@ import httpx
 import psycopg
 from qdrant_client import QdrantClient
 
+from rag_freshness.metrics import ProbeMetrics
 from rag_freshness.probe import DOC_ID, Measurement, measure_once, percentile
 from ragcore.adapters.onnx_embedder import OnnxEmbedder
 from ragcore.adapters.pgvector_index import PgVectorIndex
+from ragcore.adapters.prometheus import Registry, serve
 from ragcore.adapters.qdrant_index import QdrantIndex
 from ragcore.domain.search import SearchQuery
 
@@ -42,6 +44,7 @@ class Probe:
             "qdrant": QdrantIndex(QdrantClient(url=cfg["QDRANT_URL"]), "kb_live", 384),
             "pgvector": PgVectorIndex(self._dsn),
         }
+        self.indexes = list(self._indexes)
 
     def _put(self, doc_id: str, body: str) -> int:
         payload = {"title": "Freshness probe", "body_md": body, "locale": "en", "product": "probe"}
@@ -104,8 +107,12 @@ def main() -> None:
             args.out.parent.mkdir(parents=True, exist_ok=True)
             args.out.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         return
+    metrics = ProbeMetrics(Registry(), indexes=probe.indexes)
+    serve(metrics.registry, int(os.environ.get("METRICS_PORT", "9109")))
     while True:
-        for m in probe.once():
+        found = probe.once()
+        metrics.observe(found)
+        for m in found:
             print(f"{m.index_name}: {m.seconds:.2f}s (doc {DOC_ID} v{m.doc_version})", flush=True)
         time.sleep(args.every)
 

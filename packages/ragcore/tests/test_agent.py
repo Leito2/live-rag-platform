@@ -51,10 +51,11 @@ class ScriptedChat:
     """Replies in call order. A reply is a string (streamed in two pieces) or a ChatError to raise."""
 
     def __init__(self, *replies):
-        self.replies, self.calls, self.closed = list(replies), [], 0
+        self.replies, self.calls, self.closed, self.tags = list(replies), [], 0, []
 
-    async def stream(self, messages, *, max_tokens=None):
+    async def stream(self, messages, *, max_tokens=None, tags=()):
         self.calls.append(list(messages))
+        self.tags.append(list(tags))
         reply = self.replies[len(self.calls) - 1]
         try:
             if isinstance(reply, ChatError):
@@ -236,3 +237,12 @@ async def test_stopping_early_cancels_the_generation():
     await stream.aclose()
 
     assert chat.closed == 2  # the grade call finished, the generate call was closed mid-stream
+
+
+async def test_only_the_generation_call_is_tagged_and_only_with_the_sources_the_grader_kept():
+    chat = ScriptedChat('{"relevant": [1, 3]}', GOOD)
+
+    await run(FakeIndex([LIMIT, NOISE, FEE]), chat)
+
+    assert [kind(c) for c in chat.calls] == ["grade", "generate"]
+    assert chat.tags == [[], ["limit", "fee"]]

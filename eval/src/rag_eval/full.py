@@ -76,8 +76,10 @@ def label_rows(results: Results, corpus: dict[str, str]) -> list[dict]:
 
 async def run_full(
     env: dict[str, str], *, n: int, seed: int, configs: list[str], out: Path, judge: bool = False,
-    make_label_sheet: bool = False,
+    make_label_sheet: bool = False, between_passes: Callable[[], None] | None = None,
 ) -> dict[str, dict]:
+    """Pass 1 answers every configuration; pass 2 judges the agent's answers. ``between_passes`` runs in
+    between so a small machine can unload the answering model before the judge model is loaded."""
     model_dir = Path(env.get("MODEL_DIR", "models/multilingual-e5-small"))
     embedder = OnnxEmbedder(model_dir / "model_qint8_avx512_vnni.onnx", model_dir / "tokenizer.json")
     index = QdrantIndex(QdrantClient(url=env["QDRANT_URL"], timeout=60), "kb_live", embedder.dim)
@@ -94,6 +96,7 @@ async def run_full(
 
     summaries: dict[str, dict] = {}
     judged: dict[str, str | None] = {}
+    agent_results: Results | None = None
     try:
         for name in configs:
             results = await run_generation(questions, answer_for(CONFIGS[name]), corpus)
@@ -101,12 +104,17 @@ async def run_full(
             log_run(name, {"n": n, "seed": seed, "alias": env.get("GATEWAY_ALIAS", "fast")}, summaries[name],
                     sink=out / "runs.jsonl")
             if name == "agent":
+                agent_results = results
                 if make_label_sheet:
                     write_labeling_sheet(label_rows(results, corpus), out / "to_label.csv", n=60, seed=seed)
-                if judge:
-                    judge_chat = GatewayChatModel(base, key, env.get("JUDGE_ALIAS", "judge"))
-                    judged = await judge_results(judge_chat, results, corpus)
-                    await judge_chat.aclose()
+        if judge and agent_results is not None:
+            if between_passes:
+                between_passes()
+            judge_chat = GatewayChatModel(base, key, env.get("JUDGE_ALIAS", "judge"))
+            try:
+                judged = await judge_results(judge_chat, agent_results, corpus)
+            finally:
+                await judge_chat.aclose()
     finally:
         await chat.aclose()
     out.mkdir(parents=True, exist_ok=True)

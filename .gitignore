@@ -36,3 +36,6 @@ checkpoints/
 Thumbs.db
 .idea/
 .vscode/
+
+# Raw gateway admin key that Prometheus presents when scraping llm-gateway /metrics
+observability/admin*.key

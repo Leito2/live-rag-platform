@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from ragcore.domain.chunks import Chunk, EmbeddedChunk, chunk_markdown
 from ragcore.domain.contracts import KBChange
-from ragcore.ports import Embedder, VectorIndex, VersionStore
+from ragcore.ports import CacheInvalidator, Embedder, VectorIndex, VersionStore
 
 
 @dataclass(frozen=True)
@@ -18,6 +18,7 @@ class BatchResult:
     deleted_docs: int
     stale: int
     chunks_written: int
+    oldest_commit_ns: int | None = None  # the caller turns it into lag: how long the oldest event waited
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,7 @@ def handle_raw_batch(
     indexes: Sequence[VectorIndex],
     versions: VersionStore,
     on_invalid: Callable[[list[tuple[str, str]]], None] = lambda items: None,
+    invalidator: CacheInvalidator | None = None,
     max_chars: int = 1800,
     embed_batch: int = 64,
 ) -> BatchResult:
@@ -58,8 +60,8 @@ def handle_raw_batch(
     if parsed.invalid:
         on_invalid(parsed.invalid)
     return process_batch(
-        parsed.events, embedder=embedder, indexes=indexes, versions=versions, max_chars=max_chars,
-        embed_batch=embed_batch,
+        parsed.events, embedder=embedder, indexes=indexes, versions=versions,
+        invalidator=invalidator, max_chars=max_chars, embed_batch=embed_batch,
     )
 
 
@@ -86,6 +88,7 @@ def process_batch(
     embedder: Embedder,
     indexes: Sequence[VectorIndex],
     versions: VersionStore,
+    invalidator: CacheInvalidator | None = None,
     max_chars: int = 1800,
     embed_batch: int = 64,
 ) -> BatchResult:
@@ -117,6 +120,11 @@ def process_batch(
         for doc_id, chunks in upserts.items():
             index.delete_doc(doc_id, from_chunk_index=len(chunks))  # leftovers of a shorter article
 
-    # 5. versions last: if anything above failed, the replay redoes the (idempotent) work.
+    # 5. cache after the indexes (ADR-0003): an answer cached from now on was built from the new index.
+    if invalidator and fresh:
+        invalidator.invalidate(sorted(fresh))
+
+    # 6. versions last: if anything above failed, the replay redoes the (idempotent) work.
     versions.set_many({d: e.doc_version for d, e in fresh.items()})
-    return BatchResult(len(events), len(upserts), len(deletes) + len(emptied), stale, len(embedded))
+    oldest = min((e.ts_commit_ns for e in events), default=None)
+    return BatchResult(len(events), len(upserts), len(deletes) + len(emptied), stale, len(embedded), oldest)

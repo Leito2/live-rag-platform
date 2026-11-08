@@ -27,7 +27,7 @@ class GatewayChatModel:
         self._client = client or httpx.AsyncClient(timeout=_TIMEOUT)
 
     async def stream(
-        self, messages: Sequence[ChatMessage], *, max_tokens: int | None = None
+        self, messages: Sequence[ChatMessage], *, max_tokens: int | None = None, tags: Sequence[str] = ()
     ) -> AsyncIterator[ChatChunk]:
         body = {
             "model": self._alias,
@@ -37,8 +37,9 @@ class GatewayChatModel:
         }
         if max_tokens is not None:
             body["max_tokens"] = max_tokens
+        headers = {**self._headers, "X-Cache-Tags": ",".join(tags)} if tags else self._headers
         try:
-            async with self._client.stream("POST", self._url, json=body, headers=self._headers) as response:
+            async with self._client.stream("POST", self._url, json=body, headers=headers) as response:
                 if response.status_code >= 400:
                     await response.aread()
                     try:

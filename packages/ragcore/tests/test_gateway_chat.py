@@ -122,3 +122,17 @@ async def test_closing_the_stream_early_closes_the_http_response():
     await stream.aclose()
 
     assert first.text == "a" and body.closed
+
+
+async def test_cache_tags_travel_in_the_x_cache_tags_header_and_only_when_given():
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers.get("x-cache-tags"))
+        return httpx.Response(200, stream=Body([sse(delta("ok"), "data: [DONE]\n\n")]))
+
+    model = model_with(handler)
+    await collect(model, tags=["transfers-daily_limit-es", "cards-fee-es"])
+    await collect(model)
+
+    assert seen == ["transfers-daily_limit-es,cards-fee-es", None]

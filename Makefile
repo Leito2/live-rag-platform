@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 PROFILE ?= full-lite
-.PHONY: eval-full judge-kappa api ttft-demo eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full eval-final gcp-final-test
+.PHONY: obs-demo eval-full judge-kappa api ttft-demo eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full eval-final gcp-final-test
 
 help:      ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -29,7 +29,9 @@ ttft-demo:   ## M4: question -> SSE over the real stack (Qdrant + e5 + llm-gatew
 eval-retrieval:   ## Qdrant vs pgvector, dense/keyword/hybrid, real e5 model (Docker; own ports)
 	uv run pytest -m integration -o addopts="" -s tests/integration/test_m3_compare.py
 eval-full:   ## M5: basic vs agent vs ablations on the real stack (Qdrant + model + gateway); see eval/src/rag_eval/full.py
-	uv run python -m rag_eval.full --n 60 --seed 7 --judge --label-sheet
+	uv run python scripts/eval_full_stack.py --n 60 --seed 7 --judge --label-sheet
+obs-demo:   ## M6: dashboards K2/K3 with real traffic on 8 GB (API + Qdrant + Prometheus + Grafana, mock model); --keep for screenshots
+	uv run python scripts/obs_demo.py --minutes 3
 judge-kappa:   ## M5: Cohen's kappa between your labels (to_label.csv) and the judge (judged.json)
 	uv run python -m rag_eval.judge kappa docs/results/m5/to_label.csv docs/results/m5/judged.json
 eval:      ## Retrieval gate (CI): lexical Recall@5 must not fall >2 points; no services needed

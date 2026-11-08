@@ -38,7 +38,7 @@ def _overlap(question: set[str], text: str) -> float:
 
 class ExtractiveChat:
     async def stream(
-        self, messages: Sequence[ChatMessage], *, max_tokens: int | None = None
+        self, messages: Sequence[ChatMessage], *, max_tokens: int | None = None, tags: Sequence[str] = ()
     ) -> AsyncIterator[ChatChunk]:
         system, user = messages[0].content, messages[-1].content
         if "JSON" in system:
