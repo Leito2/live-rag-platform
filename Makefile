@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 PROFILE ?= full-lite
-.PHONY: obs-demo eval-full judge-kappa api ttft-demo eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full eval-final gcp-final-test
+.PHONY: obs-demo eval-full judge-kappa api ttft-demo eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full final-test-local gcp-final-test analytics-export
 
 help:      ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -42,5 +42,9 @@ fmt:       ## Format
 	uv run ruff format .
 tf-plan:   ## Terraform plan only (never apply outside the final test)
 	cd infra/gcp && terraform init -backend=false && terraform validate
-eval-final gcp-final-test:   ## Later milestones (PLAN.md §12)
-	@echo "'$@' arrives in a later milestone — see PLAN.md §12"; exit 1
+final-test-local:   ## M8: 200 questions, agent, free-tier model (Groq, then Google) via the gateway; numbers to docs/results/m8/
+	uv run python scripts/final_test_local.py --n 200 --seed 11
+analytics-export:   ## M6b: Postgres -> Parquet -> BigQuery load jobs (needs the bigquery extra, GCP_PROJECT, credentials)
+	uv run --extra bigquery python -m rag_analytics.main --once
+gcp-final-test:   ## Cloud Run final test: manual, see docs/FINAL_TEST.md
+	@echo "Run the deploy-final-test workflow by hand after docs/FINAL_TEST.md; it needs your GCP account"; exit 1
