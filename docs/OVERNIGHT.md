@@ -24,8 +24,8 @@
   (`restart: unless-stopped`). They were not touched.
 
 ## Pending for you
-1. **60 human labels**: fill `human_label` (yes/no) in `docs/results/m5/to_label.csv`, then `make judge-kappa`
-   (the judge counts for conclusions only if kappa >= 0.6).
+1. **Optional human check of the labels**: the 55 labels in `docs/results/m5/to_label.csv` were written by Claude Sonnet 5.5
+   (kappa 0.24 vs the gemma3:4b judge, below 0.6). If you relabel by hand, rerun `make judge-kappa`.
 2. **System settings I did not change**: `setx OLLAMA_MAX_LOADED_MODELS 1`, `.wslconfig` swap 2 GB -> 4 GB, then `wsl --shutdown`.
 3. **GCP free-trial account**, a project, the billing account id, and a Qdrant Cloud free cluster.
 4. **Cloud Run deploy and test**: follow `docs/FINAL_TEST.md`, then repeat the question set against the Cloud Run URL

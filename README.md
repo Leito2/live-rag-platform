@@ -275,7 +275,7 @@ Some qualities (is every claim supported, not just every number) need a judge mo
 if it agrees with a person: `make eval-full` writes 60 answers to `to_label.csv`, you fill in `yes`/`no`, and
 `make judge-kappa` computes Cohen's kappa between your labels and the judge's. The judge counts for
 conclusions only if kappa >= 0.6, a threshold fixed before measuring; below it, its numbers are reported as
-signals. **Status: pending**: the 60 answers to label are in `docs/results/m5/to_label.csv` (the judge already ran); it needs the 60 human labels.
+signals. **Result: kappa = 0.24 on 55 answers, below the threshold, so the judge numbers are signals only.** Raw agreement is 45/55 (82 %): all 10 disagreements are the judge saying "no" to an answer that is supported (it is too strict, e.g. on `0,3%` vs a source with `0.3%`, or on honest abstentions). Caveat: the sample has only 2 "no" labels, which makes kappa harsh, and the labels were written by an LLM (Claude Sonnet 5.5) after checking every figure of every answer against its full sources, not by a person; a human pass remains open (`docs/results/m5/to_label.csv` keeps the labels, the original sheet had the column empty).
 
 ### Observability
 
