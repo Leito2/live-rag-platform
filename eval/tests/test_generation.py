@@ -172,3 +172,39 @@ async def test_one_question_that_raises_is_an_error_and_the_run_goes_on():
     results = await run_generation(questions, answer_for, CORPUS, before_each=lambda: calls.append(1))
 
     assert [a.error for _, a, _ in results] == [None, "ConnectionError", None] and len(calls) == 3
+
+
+async def test_a_question_that_ends_in_an_error_event_is_asked_again_after_a_pause(monkeypatch):
+    sleeps = []
+
+    async def fake_sleep(seconds):
+        sleeps.append(seconds)
+
+    monkeypatch.setattr("rag_eval.generation.asyncio.sleep", fake_sleep)
+    attempts = []
+
+    def answer_for(request):
+        attempts.append(1)
+        if len(attempts) < 3:
+            return stream((SSEEvent.ERROR, {"code": "all_providers_unavailable"}))
+        return stream(cited("limit-faq"), done())
+
+    results = await run_generation([question()], answer_for, CORPUS, retries=3, retry_pause_s=60)
+
+    assert len(attempts) == 3 and sleeps == [60, 60] and results[0][1].error is None
+
+
+async def test_the_retries_are_limited_and_the_last_error_is_kept(monkeypatch):
+    async def fake_sleep(seconds):
+        pass
+
+    monkeypatch.setattr("rag_eval.generation.asyncio.sleep", fake_sleep)
+    attempts = []
+
+    def answer_for(request):
+        attempts.append(1)
+        return stream((SSEEvent.ERROR, {"code": "all_providers_unavailable"}))
+
+    results = await run_generation([question()], answer_for, CORPUS, retries=2, retry_pause_s=1)
+
+    assert len(attempts) == 3 and results[0][1].error == "all_providers_unavailable"

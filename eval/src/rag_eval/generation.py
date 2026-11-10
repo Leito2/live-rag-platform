@@ -147,21 +147,30 @@ async def run_generation(
     *,
     pause_s: float = 0.0,
     before_each: Callable[[], None] | None = None,
+    retries: int = 0,
+    retry_pause_s: float = 0.0,
 ) -> list[tuple[Question, Answer, Score]]:
     """Ask every question in order (a local model cannot take them in parallel) and score the answers.
 
     ``pause_s`` waits between questions, outside the timed answer, so a free tier's quota refills.
     ``before_each`` runs before every question (a long run uses it to restart a crashed dependency). An
-    exception inside one question is recorded as that answer's error: it must not lose the whole run."""
+    exception inside one question is recorded as that answer's error: it must not lose the whole run.
+    An answer that ends in an error is asked again up to ``retries`` times after ``retry_pause_s`` (a free
+    tier says "unavailable" for a while when its token quota is spent); the last error is kept."""
     results = []
     for i, q in enumerate(questions):
         if pause_s and i:
             await asyncio.sleep(pause_s)
         if before_each:
             before_each()
-        try:
-            answer = await collect_answer(q.qid, answer_for(AskRequest(question=q.text, locale=q.locale)))
-        except Exception as exc:  # noqa: BLE001 - one broken question is a data point, not the end of the run
-            answer = Answer(q.qid, error=type(exc).__name__)
+        for attempt in range(retries + 1):
+            if attempt:
+                await asyncio.sleep(retry_pause_s)
+            try:
+                answer = await collect_answer(q.qid, answer_for(AskRequest(question=q.text, locale=q.locale)))
+            except Exception as exc:  # noqa: BLE001 - one broken question is a data point, not the end
+                answer = Answer(q.qid, error=type(exc).__name__)
+            if answer.error is None:
+                break
         results.append((q, answer, score(q, answer, corpus)))
     return results
