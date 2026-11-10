@@ -155,3 +155,20 @@ async def test_the_pause_goes_between_questions_not_before_the_first_or_inside_t
                                    pause_s=7)
 
     assert len(results) == 3 and sleeps == [7, 7]
+
+
+async def test_one_question_that_raises_is_an_error_and_the_run_goes_on():
+    calls = []
+
+    def answer_for(request):
+        if request.question == "boom":
+            raise ConnectionError("index went away")
+        return stream(cited("limit-faq"), done())
+
+    questions = [question(qid="a"), Question("b", "boom", "es", "simple", "p", None, None,
+                                              frozenset({"limit-faq"}), frozenset({"5000"}), False),
+                 question(qid="c")]
+
+    results = await run_generation(questions, answer_for, CORPUS, before_each=lambda: calls.append(1))
+
+    assert [a.error for _, a, _ in results] == [None, "ConnectionError", None] and len(calls) == 3

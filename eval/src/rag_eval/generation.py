@@ -146,14 +146,22 @@ async def run_generation(
     corpus: Mapping[str, str],
     *,
     pause_s: float = 0.0,
+    before_each: Callable[[], None] | None = None,
 ) -> list[tuple[Question, Answer, Score]]:
     """Ask every question in order (a local model cannot take them in parallel) and score the answers.
 
-    ``pause_s`` waits between questions, outside the timed answer, so a free tier's quota refills."""
+    ``pause_s`` waits between questions, outside the timed answer, so a free tier's quota refills.
+    ``before_each`` runs before every question (a long run uses it to restart a crashed dependency). An
+    exception inside one question is recorded as that answer's error: it must not lose the whole run."""
     results = []
     for i, q in enumerate(questions):
         if pause_s and i:
             await asyncio.sleep(pause_s)
-        answer = await collect_answer(q.qid, answer_for(AskRequest(question=q.text, locale=q.locale)))
+        if before_each:
+            before_each()
+        try:
+            answer = await collect_answer(q.qid, answer_for(AskRequest(question=q.text, locale=q.locale)))
+        except Exception as exc:  # noqa: BLE001 - one broken question is a data point, not the end of the run
+            answer = Answer(q.qid, error=type(exc).__name__)
         results.append((q, answer, score(q, answer, corpus)))
     return results

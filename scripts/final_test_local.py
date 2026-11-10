@@ -40,6 +40,11 @@ ROUTES = """aliases:
 INTERESTING = ("gw_requests_total", "gw_fallbacks_total", "gw_tokens_total", "gw_cost_usd_total")
 
 
+def ensure_qdrant() -> None:
+    """Qdrant died once mid-run (the container has a 300 MB limit): start it again, a no-op when it is up."""
+    subprocess.run([*base.COMPOSE, "start", "qdrant"], env=base.ENV, capture_output=True, timeout=120)
+
+
 def gateway_numbers(url: str, admin_key: str) -> dict:
     """Request, fallback, token and cost counters per label set: numbers only."""
     text = httpx.get(f"{url}/metrics", headers={"Authorization": f"Bearer {admin_key}"}, timeout=10).text
@@ -85,7 +90,8 @@ def main() -> None:
                    "GATEWAY_ALIAS": "fast", "MODEL_DIR": "models/multilingual-e5-small"}
             started = time.monotonic()
             summaries = asyncio.run(run_full(env, n=args.n, seed=args.seed, configs=args.configs.split(","),
-                                             out=args.out, pause_s=args.pause))
+                                             out=args.out, pause_s=args.pause,
+                                             before_each=ensure_qdrant))
             wall = time.monotonic() - started
             numbers = {"wall_seconds": round(wall), "gateway": gateway_numbers(url, admin_key)}
             (args.out / "gateway.json").write_text(json.dumps(numbers, indent=2), encoding="utf-8")
