@@ -2,7 +2,7 @@
 import pytest
 
 from kbgen.questions import Question
-from rag_eval.generation import collect_answer, score, summarize
+from rag_eval.generation import collect_answer, run_generation, score, summarize
 from ragcore.domain.contracts import SSEEvent, StreamEvent
 
 pytestmark = pytest.mark.anyio
@@ -140,3 +140,18 @@ async def test_the_summary_aggregates_correctness_abstention_and_latency():
     assert summary["cite_rate"] == 1.0
     assert summary["ttft_ms"]["p50"] == 300.0 and summary["total_ms"]["p95"] == 600.0
     assert summary["by_kind"]["no_answer"]["correct_rate"] == 0.5
+
+
+async def test_the_pause_goes_between_questions_not_before_the_first_or_inside_the_answer(monkeypatch):
+    sleeps = []
+
+    async def fake_sleep(seconds):
+        sleeps.append(seconds)
+
+    monkeypatch.setattr("rag_eval.generation.asyncio.sleep", fake_sleep)
+    questions = [question(qid="a"), question(qid="b"), question(qid="c")]
+
+    results = await run_generation(questions, lambda request: stream(cited("limit-faq"), done()), CORPUS,
+                                   pause_s=7)
+
+    assert len(results) == 3 and sleeps == [7, 7]

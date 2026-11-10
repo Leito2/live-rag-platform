@@ -1,11 +1,11 @@
 """M8 (local rehearsal of the final test): the agent on the real stack, free-tier model, via the gateway.
 
 Same system as the Cloud Run final test minus Cloud Run: Postgres + Qdrant in Docker (project `ragm5`), the
-e5 model on the host, the sibling `../llm-gateway` with alias `fast` = Groq (gpt-oss-20b), then Google
-(Gemma 4) when Groq's quota is spent. The gateway reads the provider keys from ITS OWN `.env`: this script
-never opens, copies or prints them, and the Anthropic key is never used (ADR-0004: $0). Questions run one
-at a time, so the per-minute limits set the pace. Numbers only: `docs/results/m8/` gets `summary.json` and
-`gateway.json`.
+e5 model on the host, the sibling `../llm-gateway` with alias `fast` = Google (Gemma 4), then Groq
+(gpt-oss-20b) when Google's quota is spent. The gateway reads the provider keys from ITS OWN `.env`:
+this script never opens, copies or prints them, and the Anthropic key is never used (ADR-0004: $0).
+Questions run one at a time with a pause between them, so the per-minute limits are respected.
+Numbers only: `docs/results/m8/` gets `summary.json` and `gateway.json`.
 """
 import argparse
 import asyncio
@@ -22,14 +22,14 @@ import httpx
 ROUTES = """aliases:
   fast:
     chain:
-      - { provider: groq, model: "openai/gpt-oss-20b" }
       - { provider: google, model: "gemma-4-31b-it" }
+      - { provider: groq, model: "openai/gpt-oss-20b" }
     max_tokens: 1024
     cache: false
     semantic_cache: false
     ttft_timeout_s: 60
     allow_degraded: false
-  judge:                        # unused here: the shared client file names it, so the gateway needs it to start
+  judge:                        # unused: the shared client file names it, so the gateway needs it
     chain:
       - { provider: ollama, model: "gemma3:4b" }
     max_tokens: 16
@@ -62,6 +62,7 @@ def main() -> None:
     parser.add_argument("--n", type=int, default=200)
     parser.add_argument("--seed", type=int, default=11)
     parser.add_argument("--configs", default="agent")
+    parser.add_argument("--pause", type=float, default=20, help="seconds between questions (free-tier quota)")
     parser.add_argument("--out", type=Path, default=Path("docs/results/m8"))
     args = parser.parse_args()
 
@@ -83,7 +84,7 @@ def main() -> None:
                    "GATEWAY_ALIAS": "fast", "MODEL_DIR": "models/multilingual-e5-small"}
             started = time.monotonic()
             summaries = asyncio.run(run_full(env, n=args.n, seed=args.seed, configs=args.configs.split(","),
-                                             out=args.out))
+                                             out=args.out, pause_s=args.pause))
             wall = time.monotonic() - started
             numbers = {"wall_seconds": round(wall), "gateway": gateway_numbers(url, admin_key)}
             (args.out / "gateway.json").write_text(json.dumps(numbers, indent=2), encoding="utf-8")

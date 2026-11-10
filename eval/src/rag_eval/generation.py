@@ -6,6 +6,7 @@ answer cites, citation precision, and figure hallucination (a number outside the
 shown, even if the check retracted it afterwards). The judge-based metrics (faithfulness beyond figures,
 relevance) live in ``rag_eval.judge``.
 """
+import asyncio
 from collections import defaultdict
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
@@ -143,10 +144,16 @@ async def run_generation(
     questions: list[Question],
     answer_for: Callable[[AskRequest], AsyncIterator[StreamEvent]],
     corpus: Mapping[str, str],
+    *,
+    pause_s: float = 0.0,
 ) -> list[tuple[Question, Answer, Score]]:
-    """Ask every question in order (a local model cannot take them in parallel) and score the answers."""
+    """Ask every question in order (a local model cannot take them in parallel) and score the answers.
+
+    ``pause_s`` waits between questions, outside the timed answer, so a free tier's quota refills."""
     results = []
-    for q in questions:
+    for i, q in enumerate(questions):
+        if pause_s and i:
+            await asyncio.sleep(pause_s)
         answer = await collect_answer(q.qid, answer_for(AskRequest(question=q.text, locale=q.locale)))
         results.append((q, answer, score(q, answer, corpus)))
     return results
