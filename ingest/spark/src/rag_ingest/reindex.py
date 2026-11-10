@@ -66,7 +66,7 @@ def _run(events: Iterable[KBChange], components: Components, new_index: QdrantIn
 def reindex(env: dict[str, str] | None = None, *, drop_old: bool = False) -> str:
     env = env if env is not None else dict(os.environ)
     components = build_components(env)
-    client = QdrantClient(url=env["QDRANT_URL"])
+    client = QdrantClient(url=env["QDRANT_URL"], api_key=env.get("QDRANT_API_KEY") or None)
     dsn = env["DATABASE_URL"]
     ensure_live_alias(client)
     new_name = next_collection_name(c.name for c in client.get_collections().collections)

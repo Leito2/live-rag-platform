@@ -48,7 +48,8 @@ def build_components(env: dict[str, str] | None = None) -> Components:
     env = env if env is not None else dict(os.environ)
     model_dir = Path(env.get("MODEL_DIR", "models/multilingual-e5-small"))
     # the client default (5 s) is too short for a wait=true upsert of a batch on a loaded laptop
-    client = QdrantClient(url=env["QDRANT_URL"], timeout=int(env.get("QDRANT_TIMEOUT_S", "30")))
+    client = QdrantClient(url=env["QDRANT_URL"], api_key=env.get("QDRANT_API_KEY") or None,
+                          timeout=int(env.get("QDRANT_TIMEOUT_S", "30")))
     ensure_live_alias(client)
     dsn = env["DATABASE_URL"]
     return Components(

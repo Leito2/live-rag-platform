@@ -4,13 +4,13 @@ version = "0.1.0"
 description = "Live RAG: Postgres CDC → Spark Structured Streaming → Qdrant/pgvector, agentic RAG with SSE, Haiku on Cloud Run."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["ragcore[qdrant,pg,onnx,agent]", "rag-admin", "rag-outbox-relay", "rag-ingest", "rag-freshness", "rag-kb", "rag-eval", "rag-api"]
+dependencies = ["ragcore[qdrant,pg,onnx,agent]", "rag-admin", "rag-outbox-relay", "rag-ingest", "rag-freshness", "rag-kb", "rag-eval", "rag-api", "rag-analytics"]
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["packages/*", "services/admin", "services/outbox_relay", "services/freshness_probe", "ingest/spark", "kb", "eval", "services/api"]
+members = ["packages/*", "services/admin", "services/outbox_relay", "services/freshness_probe", "ingest/spark", "kb", "eval", "services/api", "services/analytics_exporter"]
 
 [tool.uv.sources]
 ragcore = { workspace = true }
@@ -21,6 +21,7 @@ rag-freshness = { workspace = true }
 rag-kb = { workspace = true }
 rag-eval = { workspace = true }
 rag-api = { workspace = true }
+rag-analytics = { workspace = true }
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6", "duckdb>=1.1", "sqlglot>=25", "httpx>=0.27"]
@@ -36,9 +37,9 @@ select = ["E", "F", "I", "UP", "B"]
 "observability/build_dashboards.py" = ["E501"]  # dashboard queries read better on one line
 
 [tool.ruff.lint.isort]
-known-first-party = ["ragcore", "rag_admin", "rag_outbox_relay", "rag_ingest", "rag_freshness", "kbgen", "rag_eval", "rag_api"]
+known-first-party = ["ragcore", "rag_admin", "rag_outbox_relay", "rag_ingest", "rag_freshness", "kbgen", "rag_eval", "rag_api", "rag_analytics"]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/ragcore/tests", "services/admin/tests", "services/outbox_relay/tests", "services/freshness_probe/tests", "kb/tests", "eval/tests", "services/api/tests", "tests"]
+testpaths = ["packages/ragcore/tests", "services/admin/tests", "services/outbox_relay/tests", "services/freshness_probe/tests", "kb/tests", "eval/tests", "services/api/tests", "services/analytics_exporter/tests", "tests"]
 addopts = "-m 'not integration'"
 markers = ["integration: needs Docker (Postgres + Redpanda); run with `pytest -m integration`"]

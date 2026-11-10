@@ -1,0 +1,11 @@
+.git
+.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+docs
+observability
+node_modules
+*.parquet
+.env
+infra/gcp/.terraform

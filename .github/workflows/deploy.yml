@@ -1,0 +1,60 @@
+# Final-test deploy (M7/M8, PLAN.md §7, §10.2). Manual only: nothing here runs on push, and nothing has been
+# executed yet. Needs the free-trial GCP project, the budget alert from infra/gcp/main.tf and these repository
+# secrets: GCP_SA_KEY, GCP_PROJECT, GCP_BILLING_ACCOUNT, QDRANT_URL, QDRANT_API_KEY, GATEWAY_CLIENT_KEY,
+# GROQ_API_KEY, GOOGLE_API_KEY, GATEWAY_ADMIN_KEY_SHA256.
+name: deploy-final-test
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "apply (deploy) or destroy (tear everything down)"
+        type: choice
+        options: [apply, destroy]
+        default: apply
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    env:
+      TF_VAR_project_id: ${{ secrets.GCP_PROJECT }}
+      TF_VAR_billing_account: ${{ secrets.GCP_BILLING_ACCOUNT }}
+      TF_VAR_qdrant_url: ${{ secrets.QDRANT_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir=infra/gcp init
+      - name: Budget alert and registry first
+        if: inputs.action == 'apply'
+        run: terraform -chdir=infra/gcp apply -auto-approve -target=google_billing_budget.final_test -target=google_artifact_registry_repository.rag -target=google_secret_manager_secret.secrets
+      - name: Secret values
+        if: inputs.action == 'apply'
+        env:
+          QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
+          GATEWAY_CLIENT_KEY: ${{ secrets.GATEWAY_CLIENT_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GATEWAY_ADMIN_KEY_SHA256: ${{ secrets.GATEWAY_ADMIN_KEY_SHA256 }}
+        run: |
+          put() { printf '%s' "$2" | gcloud secrets versions add "$1" --data-file=- --project "${TF_VAR_project_id}"; }
+          put qdrant-api-key "$QDRANT_API_KEY"
+          put gateway-client-key "$GATEWAY_CLIENT_KEY"
+          put groq-api-key "$GROQ_API_KEY"
+          put google-api-key "$GOOGLE_API_KEY"
+          put gateway-admin-key-sha256 "$GATEWAY_ADMIN_KEY_SHA256"
+      - name: Build and push images
+        if: inputs.action == 'apply'
+        run: |
+          gcloud auth configure-docker "us-central1-docker.pkg.dev" --quiet
+          echo "Images are built by the final-test checklist (docs/FINAL_TEST.md): the model weights are not in git."
+      - name: Apply
+        if: inputs.action == 'apply'
+        run: terraform -chdir=infra/gcp apply -auto-approve
+      - name: Destroy (the BigQuery dataset stays; see bigquery.tf)
+        if: inputs.action == 'destroy'
+        run: terraform -chdir=infra/gcp destroy -auto-approve -target=google_cloud_run_v2_service.api -target=google_cloud_run_v2_service.gateway -target=google_artifact_registry_repository.rag

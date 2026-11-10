@@ -13,9 +13,11 @@ CREATE TABLE freshness_events (ts_commit TIMESTAMP, ts_retrievable TIMESTAMP, in
 INSERT INTO freshness_events
   SELECT now() - INTERVAL 1 DAY, now() - INTERVAL 1 DAY + to_milliseconds(i * 10), 'qdrant'
   FROM range(1, 101) t(i);
-CREATE TABLE qa_events (ts TIMESTAMP, topic VARCHAR, locale VARCHAR, abstained BOOLEAN);
+CREATE TABLE qa_events (ts TIMESTAMP, topic VARCHAR, locale VARCHAR, abstained BOOLEAN,
+                        cost_usd DECIMAL(10,6), cache_layer VARCHAR);
 INSERT INTO qa_events
-  SELECT now() - INTERVAL 2 DAY, 'fees', 'es', i % 2 = 0 FROM range(10) t(i);
+  SELECT now() - INTERVAL 2 DAY, 'fees', 'es', i % 2 = 0, 0.002, CASE WHEN i < 4 THEN 'exact' END
+  FROM range(10) t(i);
 """
 
 
@@ -39,3 +41,9 @@ def test_freshness_p95():
 def test_abstention_gaps():
     (topic, locale, questions, abstentions, rate), = run("abstention_gaps.sql")
     assert (topic, locale, questions, abstentions) == ("fees", "es", 10, 5) and rate == pytest.approx(0.5)
+
+
+def test_cost_daily():
+    (day, answers, cost, per_answer, hit_rate), = run("cost_daily.sql")
+    assert answers == 10 and float(cost) == pytest.approx(0.02)
+    assert float(per_answer) == pytest.approx(0.002) and hit_rate == pytest.approx(0.4)

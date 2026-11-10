@@ -47,7 +47,8 @@ def build_app(env: dict[str, str] | None = None) -> FastAPI:
     if cfg["INDEX"] == "pgvector":
         index = PgVectorIndex(cfg["DATABASE_URL"])
     else:
-        index = QdrantIndex(QdrantClient(url=cfg["QDRANT_URL"], timeout=30), "kb_live", embedder.dim)
+        client = QdrantClient(url=cfg["QDRANT_URL"], api_key=cfg.get("QDRANT_API_KEY") or None, timeout=30)
+        index = QdrantIndex(client, "kb_live", embedder.dim)
     chat = GatewayChatModel(cfg["GATEWAY_URL"], cfg["GATEWAY_API_KEY"], cfg["GATEWAY_ALIAS"])
     k, max_tokens = int(cfg["RETRIEVAL_K"]), int(cfg["MAX_TOKENS"])
 

@@ -22,5 +22,6 @@ COPY packages packages
 COPY services services
 COPY ingest ingest
 COPY kb kb
+COPY eval eval
 RUN uv sync --frozen --no-dev --package rag-ingest --extra spark
 CMD ["python", "-m", "rag_ingest.job"]
