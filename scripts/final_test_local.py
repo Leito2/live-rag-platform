@@ -1,8 +1,9 @@
 """M8 (local rehearsal of the final test): the agent on the real stack, free-tier model, via the gateway.
 
 Same system as the Cloud Run final test minus Cloud Run: Postgres + Qdrant in Docker (project `ragm5`), the
-e5 model on the host, the sibling `../llm-gateway` with alias `fast` = Google (Gemma 4), then Groq
-(gpt-oss-20b) when Google's quota is spent. The gateway reads the provider keys from ITS OWN `.env`:
+e5 model on the host, the sibling `../llm-gateway` with alias `fast` = Groq gpt-oss-20b, then gpt-oss-120b
+(own quota per model) when the first one is spent. Gemma 4 on Google was tried and dropped: it leaks its
+reasoning into the answer and stalls the stream. The gateway reads the provider keys from ITS OWN `.env`:
 this script never opens, copies or prints them, and the Anthropic key is never used (ADR-0004: $0).
 Questions run one at a time with a pause between them, so the per-minute limits are respected.
 Numbers only: `docs/results/m8/` gets `summary.json` and `gateway.json`.
@@ -22,8 +23,8 @@ import httpx
 ROUTES = """aliases:
   fast:
     chain:
-      - { provider: google, model: "gemma-4-31b-it" }
       - { provider: groq, model: "openai/gpt-oss-20b" }
+      - { provider: groq, model: "openai/gpt-oss-120b" }
     max_tokens: 1024
     cache: false
     semantic_cache: false
@@ -59,10 +60,10 @@ def main() -> None:
     from rag_eval.full import run_full, to_markdown
 
     parser = argparse.ArgumentParser(description="M8 local rehearsal with a free-tier model")
-    parser.add_argument("--n", type=int, default=200)
+    parser.add_argument("--n", type=int, default=100)
     parser.add_argument("--seed", type=int, default=11)
     parser.add_argument("--configs", default="agent")
-    parser.add_argument("--pause", type=float, default=20, help="seconds between questions (free-tier quota)")
+    parser.add_argument("--pause", type=float, default=40, help="seconds between questions (free-tier quota)")
     parser.add_argument("--out", type=Path, default=Path("docs/results/m8"))
     args = parser.parse_args()
 
