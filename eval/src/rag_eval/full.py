@@ -78,6 +78,7 @@ async def run_full(
     env: dict[str, str], *, n: int, seed: int, configs: list[str], out: Path, judge: bool = False,
     make_label_sheet: bool = False, between_passes: Callable[[], None] | None = None, pause_s: float = 0.0,
     before_each: Callable[[], None] | None = None, retries: int = 0, retry_pause_s: float = 0.0,
+    on_done: Callable[[int, int, Answer], None] | None = None,
 ) -> dict[str, dict]:
     """Pass 1 answers every configuration; pass 2 judges the agent's answers. ``between_passes`` runs in
     between so a small machine can unload the answering model before the judge model is loaded."""
@@ -102,7 +103,7 @@ async def run_full(
         for name in configs:
             results = await run_generation(questions, answer_for(CONFIGS[name]), corpus, pause_s=pause_s,
                                          before_each=before_each, retries=retries,
-                                         retry_pause_s=retry_pause_s)
+                                         retry_pause_s=retry_pause_s, on_done=on_done)
             summaries[name] = summarize(results)
             log_run(name, {"n": n, "seed": seed, "alias": env.get("GATEWAY_ALIAS", "fast")}, summaries[name],
                     sink=out / "runs.jsonl")

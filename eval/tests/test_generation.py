@@ -208,3 +208,15 @@ async def test_the_retries_are_limited_and_the_last_error_is_kept(monkeypatch):
     results = await run_generation([question()], answer_for, CORPUS, retries=2, retry_pause_s=1)
 
     assert len(attempts) == 3 and results[0][1].error == "all_providers_unavailable"
+
+
+async def test_the_progress_callback_sees_every_question_with_its_final_error():
+    seen = []
+
+    def answer_for(request):
+        return stream(cited("limit-faq"), done())
+
+    await run_generation([question(qid="a"), question(qid="b")], answer_for, CORPUS,
+                         on_done=lambda i, total, answer: seen.append((i, total, answer.error)))
+
+    assert seen == [(1, 2, None), (2, 2, None)]

@@ -55,6 +55,11 @@ def preflight(url: str, key: str) -> None:
                          "retry after it resets (about 24 h after the heavy use)")
 
 
+def progress(i: int, total: int, answer) -> None:
+    """One line per finished question (numbers only), so a long run can be watched."""
+    print(f"[{time.strftime('%H:%M:%S')}] {i}/{total} error={answer.error}", flush=True)
+
+
 def gateway_numbers(url: str, admin_key: str) -> dict:
     """Request, fallback, token and cost counters per label set: numbers only."""
     text = httpx.get(f"{url}/metrics", headers={"Authorization": f"Bearer {admin_key}"}, timeout=10).text
@@ -75,12 +80,12 @@ def main() -> None:
     from rag_eval.full import run_full, to_markdown
 
     parser = argparse.ArgumentParser(description="M8 local rehearsal with a free-tier model")
-    parser.add_argument("--n", type=int, default=100)
+    parser.add_argument("--n", type=int, default=30)
     parser.add_argument("--seed", type=int, default=11)
     parser.add_argument("--configs", default="agent")
-    parser.add_argument("--pause", type=float, default=40, help="seconds between questions (free-tier quota)")
-    parser.add_argument("--retries", type=int, default=3, help="re-ask a question that ended in an error")
-    parser.add_argument("--retry-pause", type=float, default=90, help="seconds before re-asking")
+    parser.add_argument("--pause", type=float, default=30, help="seconds between questions (free-tier quota)")
+    parser.add_argument("--retries", type=int, default=2, help="re-ask a question that ended in an error")
+    parser.add_argument("--retry-pause", type=float, default=60, help="seconds before re-asking")
     parser.add_argument("--out", type=Path, default=Path("docs/results/m8"))
     args = parser.parse_args()
 
@@ -105,7 +110,7 @@ def main() -> None:
             summaries = asyncio.run(run_full(env, n=args.n, seed=args.seed, configs=args.configs.split(","),
                                              out=args.out, pause_s=args.pause,
                                              before_each=ensure_qdrant, retries=args.retries,
-                                             retry_pause_s=args.retry_pause))
+                                             retry_pause_s=args.retry_pause, on_done=progress))
             wall = time.monotonic() - started
             numbers = {"wall_seconds": round(wall), "gateway": gateway_numbers(url, admin_key)}
             (args.out / "gateway.json").write_text(json.dumps(numbers, indent=2), encoding="utf-8")

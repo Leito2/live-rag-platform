@@ -149,6 +149,7 @@ async def run_generation(
     before_each: Callable[[], None] | None = None,
     retries: int = 0,
     retry_pause_s: float = 0.0,
+    on_done: Callable[[int, int, Answer], None] | None = None,
 ) -> list[tuple[Question, Answer, Score]]:
     """Ask every question in order (a local model cannot take them in parallel) and score the answers.
 
@@ -156,7 +157,8 @@ async def run_generation(
     ``before_each`` runs before every question (a long run uses it to restart a crashed dependency). An
     exception inside one question is recorded as that answer's error: it must not lose the whole run.
     An answer that ends in an error is asked again up to ``retries`` times after ``retry_pause_s`` (a free
-    tier says "unavailable" for a while when its token quota is spent); the last error is kept."""
+    tier says "unavailable" for a while when its token quota is spent); the last error is kept.
+    ``on_done(i, total, answer)`` reports progress after each question."""
     results = []
     for i, q in enumerate(questions):
         if pause_s and i:
@@ -173,4 +175,6 @@ async def run_generation(
             if answer.error is None:
                 break
         results.append((q, answer, score(q, answer, corpus)))
+        if on_done:
+            on_done(i + 1, len(questions), answer)
     return results

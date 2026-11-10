@@ -16,12 +16,21 @@
 ## Failed or skipped, and why
 - **Terraform**: installed afterwards with the owner's permission (v1.17.0); `terraform init -backend=false` and
   `terraform validate` pass on `infra/gcp`. Nothing was planned against a real project or applied.
-- **The Cloud Run image was not built yet** (the int8 model alone is 118 MB; limit is 250 MB per image).
+- **The Cloud Run image builds** (`docker build -f infra/cloudrun.Dockerfile -t rag/api:final-test .`): 824 MB on
+  disk, **226 MB compressed** (what Artifact Registry stores; limit 250 MB per image, 0.5 GB free). Not run against
+  Qdrant Cloud and not pushed anywhere.
 - **First M8 attempt was invalid**: 85 % of calls returned 503 because both free-tier quotas ran out (the run had no
   pause). Fixed with `--pause` between questions and Google first in the chain; the numbers reported are from the rerun.
 - `make obs-demo --keep` does not tear the stack down by itself: run `docker compose -p ragobs --profile obs down -v`.
 - P1's containers (`realtime-fraud-detection-*`) came back by themselves when Docker Desktop started
   (`restart: unless-stopped`). They were not touched.
+
+## M8 final numbers: pending (cancelled on purpose)
+Four local runs gave no valid numbers: Gemma 4 on Google leaked its reasoning, two runs lost calls to Groq's
+spent daily token quota (HTTP 429 shown by the gateway as 503, 45 % and 81 % errors) and one died when the PC
+went to sleep. A fifth run (n=100, retries) was cancelled after 5 h. `make final-test-local` now defaults to
+n=30 (stratified: 12 simple, 6 paraphrase, 6 multi-hop, 6 no-answer), 30 s pause, 2 retries, a preflight that
+aborts if the quota is spent, and one progress line per question. Run it once on a day the Groq quota is fresh.
 
 ## Pending for you
 1. **Optional human check of the labels**: the 55 labels in `docs/results/m5/to_label.csv` were written by Claude Sonnet 5.5
