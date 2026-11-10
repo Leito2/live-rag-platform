@@ -259,6 +259,33 @@ if it agrees with a person: `make eval-full` writes 60 answers to `to_label.csv`
 conclusions only if kappa >= 0.6, a threshold fixed before measuring; below it, its numbers are reported as
 signals. **Status: pending**, it needs the real model run and 60 human labels.
 
+### Observability
+
+Three Grafana dashboards are provisioned from files (no clicking): **K1** freshness and ingestion (p95 edit →
+retrievable, lag, failed batches), **K2** answers (time to first token, abstention and retraction rate,
+retrieval p95), **K3** cost and cache (tokens, cache hit rate, budget left, fallbacks, breaker state). Metrics
+are numbers and labels only, never question or answer text. Prometheus also evaluates five alert rules
+(`observability/alerts.yml`: freshness p95, growing ingest lag, failing batches, retraction rate, gateway budget
+above 80 %). A test (`tests/test_observability.py`) fails if a dashboard or alert uses a metric nobody exports.
+
+`make obs-demo` runs the K2/K3 half on an 8 GB machine (Qdrant + Prometheus + Grafana in Docker, API and
+gateway on the host, mock model): 166 questions in 3 minutes, all five alert rules loaded and healthy.
+
+![K2 answers](docs/img/grafana-k2-answers.jpg)
+![K3 cost and cache](docs/img/grafana-k3-cost-cache.jpg)
+
+### Cost engineering
+
+Every model call goes through the gateway, which caches answers. A cached answer must not outlive the document
+it came from ([ADR-0003](docs/adr/0003-cache-invalidation-after-indexing.md)): after a batch is written to both indexes, and
+before versions are recorded, ingestion asks the gateway to drop entries tagged with the edited `doc_id`s. If
+the call fails, the batch is retried. The integration test `tests/integration/test_m6_cache.py` proves it: the
+same prompt is served from cache until the invalidation runs, then it is a miss.
+
+Measured in the demo (mock model, 6 repeated questions, so an upper-bound style workload): **158 hits of 332
+lookups = 47.6 % hit rate**. Money saved is $0 here because the mock provider is free; the real saving is
+measured in the final test (M8).
+
 ## Part V — Proof
 ## Part VI — Run It Yourself
 
