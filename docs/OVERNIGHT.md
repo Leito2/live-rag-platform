@@ -11,7 +11,7 @@
 - **M7 code only**: `infra/cloudrun.Dockerfile`, `infra/gcp/main.tf` (APIs, budget alert, Artifact Registry,
   Secret Manager, two Cloud Run services at min 0 / max 2), `.github/workflows/deploy.yml` (manual), `docs/FINAL_TEST.md`,
   `QDRANT_API_KEY` support. `tests/test_infra.py` guards the cost rules.
-- **M8 local**: see the README ("Final test, local rehearsal") and the section below.
+- **M8 local**: script, preflight, retries and progress are done; no valid numbers yet (see "M8 final numbers" below).
 
 ## Failed or skipped, and why
 - **Terraform**: installed afterwards with the owner's permission (v1.17.0); `terraform init -backend=false` and
@@ -19,8 +19,6 @@
 - **The Cloud Run image builds** (`docker build -f infra/cloudrun.Dockerfile -t rag/api:final-test .`): 824 MB on
   disk, **226 MB compressed** (what Artifact Registry stores; limit 250 MB per image, 0.5 GB free). Not run against
   Qdrant Cloud and not pushed anywhere.
-- **First M8 attempt was invalid**: 85 % of calls returned 503 because both free-tier quotas ran out (the run had no
-  pause). Fixed with `--pause` between questions and Google first in the chain; the numbers reported are from the rerun.
 - `make obs-demo --keep` does not tear the stack down by itself: run `docker compose -p ragobs --profile obs down -v`.
 - P1's containers (`realtime-fraud-detection-*`) came back by themselves when Docker Desktop started
   (`restart: unless-stopped`). They were not touched.
