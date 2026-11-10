@@ -248,8 +248,26 @@ system (`basic`, `agent`, `agent-noverify`, `agent-nograde`) so each stage's cos
   two best sources). It says nothing about the quality of a language model.
 - `make eval-full` runs against the real stack (Qdrant, the e5 model, the gateway) with a real model, records
   numbers only (never document or answer text) to a JSONL file and to MLflow if it is installed, and writes
-  the comparison table. **Not yet run with a real model**: it needs a local LLM (Ollama) that has not been
-  installed. With the gateway's mock model the run only proves the plumbing.
+  the comparison table.
+
+**Measured result** (60 questions, seed 7; answers by `qwen3:1.7b`, judge `gemma3:4b`, both local through the
+gateway, one model in memory at a time on an 8 GB machine; `docs/results/m5/`):
+
+| Config | Correct (answerable) | Abstention F1 | False abstention | Cites | Retracted | TTFT p95 | Total p95 |
+|---|---|---|---|---|---|---|---|
+| basic | 1.00 | 0.00 | 0.00 | 0.93 | 0.00 | 5.7 s | 6.5 s |
+| agent | 1.00 | 0.59 | 0.00 | 1.00 | 0.08 | 13.5 s | 14.6 s |
+| agent-noverify | 1.00 | 0.59 | 0.00 | 1.00 | 0.08 | 14.3 s | 14.8 s |
+| agent-nograde | 0.98 | 0.63 | 0.02 | 1.00 | 0.12 | 8.3 s | 8.8 s |
+
+What it says, without dressing it up: every config answers every answerable question, and no figure outside the
+sources was ever shown (hallucination 0.00). The plain pipeline **never abstains**: given an unanswerable
+question it answers from the nearest article (abstention recall 0.0). The agent abstains on about 42 % of them
+(correct rate on that kind 0.42 vs 0.00) and always cites, at roughly 2.3x the latency. The ablations are
+within noise on this sample: `agent-noverify` is the same as `agent` (the figure check never fired), and
+dropping the grader costs one wrong answer and a false abstention but saves about 5 s at p95, so with a 1.7B
+model the grader is the expensive and least effective stage. The latency is the local CPU model, not the design.
+The judge marked 43 of 55 answers as supported and 12 as not; it counts as a conclusion only after kappa.
 
 ### Judge validation
 
@@ -257,7 +275,7 @@ Some qualities (is every claim supported, not just every number) need a judge mo
 if it agrees with a person: `make eval-full` writes 60 answers to `to_label.csv`, you fill in `yes`/`no`, and
 `make judge-kappa` computes Cohen's kappa between your labels and the judge's. The judge counts for
 conclusions only if kappa >= 0.6, a threshold fixed before measuring; below it, its numbers are reported as
-signals. **Status: pending**, it needs the real model run and 60 human labels.
+signals. **Status: pending**: the 60 answers to label are in `docs/results/m5/to_label.csv` (the judge already ran); it needs the 60 human labels.
 
 ### Observability
 
