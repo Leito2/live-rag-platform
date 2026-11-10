@@ -39,3 +39,4 @@ Thumbs.db
 
 # Raw gateway admin key that Prometheus presents when scraping llm-gateway /metrics
 observability/admin*.key
+observability/obs-demo.stop

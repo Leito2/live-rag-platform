@@ -24,6 +24,7 @@ QDRANT_URL = f"http://localhost:{QDRANT_PORT}"
 COMPOSE = ["docker", "compose", "-p", "ragobs", "--profile", "obs"]
 GATEWAY_DIR = Path("..") / "llm-gateway"
 ADMIN_KEY_FILE = Path("observability/admin.demo.key")
+STOP_FILE = Path("observability/obs-demo.stop")
 ROUTES = """aliases:
   fast:
     chain:
@@ -149,7 +150,11 @@ def main() -> None:
             print(f"{sent} questions sent. Grafana http://localhost:{GRAFANA_PORT}  "
                   f"Prometheus http://localhost:{PROM_PORT}")
             if args.keep:
-                input("Enter to stop and clean up... ")
+                STOP_FILE.unlink(missing_ok=True)
+                print(f"Up. Create {STOP_FILE} to stop and clean up.", flush=True)
+                while not STOP_FILE.exists():
+                    time.sleep(1)
+                STOP_FILE.unlink(missing_ok=True)
     finally:
         if server:
             server.should_exit = True

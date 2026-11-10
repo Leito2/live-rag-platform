@@ -1,11 +1,13 @@
 """Seam 12 (M6): ADR-0003 end to end. A cached answer is dropped only after the index holds the edit.
 
 Real Qdrant, the real e5 model and the real llm-gateway (sibling repo, mock provider, in-memory exact cache).
-Own compose project (``ragm6``). Sequence on one question:
+Own compose project (``ragm6``). The sources are part of the prompt, so the exact key changes whenever the
+retrieved text changes; what survives is an entry for the SAME prompt. Sequence on one question, counting the
+gateway's own cache hits (``gw_cache_requests_total``):
 
-1. ask                                  -> answer A1, cached under the documents it cites
-2. edit a cited article, NO invalidation -> ask -> still A1: the stale answer the ADR is about
-3. edit again, WITH invalidation         -> ask -> the new text
+1. ask twice                              -> miss, then hit
+2. re-index the article, NO invalidation  -> ask -> hit: the entry is still served
+3. re-index again, WITH invalidation      -> ask -> miss: dropped by the doc tag, regenerated
 """
 import hashlib
 import os
@@ -41,6 +43,7 @@ ROUTES = """aliases:
     cache: true
     semantic_cache: false
 """
+ADMIN_KEY = "test-admin-key-m6"
 QUESTION = "¿Cuánto cuesta reponer una tarjeta?"
 
 
@@ -79,7 +82,8 @@ def stack(tmp_path_factory):
            "GW_ROUTES_FILE": str(work / "routes.yaml"), "GW_CACHE_BACKEND": "memory", "GW_EMBEDDER": "off",
            "GW_GUARDRAILS_MODE": "off", "GW_ACCESS_LOG": "false", "GW_RATE_LIMIT_BACKEND": "memory",
            "GW_BUDGET_BACKEND": "memory", "GW_RUN_BUDGET_USD": "0",
-           "GW_OTEL_ENDPOINT": "http://127.0.0.1:9"}
+           "GW_OTEL_ENDPOINT": "http://127.0.0.1:9",
+           "GW_ADMIN_KEY_SHA256": hashlib.sha256(ADMIN_KEY.encode()).hexdigest()}
     gateway = subprocess.Popen(
         [str(python.resolve()), "-m", "uvicorn", "llm_gateway.main:app", "--port", str(GATEWAY_PORT)],
         cwd=GATEWAY_DIR, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -102,7 +106,7 @@ def stack(tmp_path_factory):
         thread = threading.Thread(target=server.run, daemon=True)
         thread.start()
         wait_http(f"http://127.0.0.1:{API_PORT}/healthz", 30)
-        yield SimpleNamespace(components=components, api=f"http://127.0.0.1:{API_PORT}")
+        yield SimpleNamespace(components=components, api=f"http://127.0.0.1:{API_PORT}", gateway=gateway_url)
     finally:
         if server:
             server.should_exit = True
@@ -147,22 +151,31 @@ def ask(stack):
     return text, cited
 
 
-def test_a_cached_answer_survives_an_edit_until_the_invalidation_runs_after_indexing(stack):
+def hits(stack):
+    """Cache hits counted by the gateway so far."""
+    text = httpx.get(f"{stack.gateway}/metrics", headers={"Authorization": f"Bearer {ADMIN_KEY}"}).text
+    return sum(float(line.rsplit(" ", 1)[1]) for line in text.splitlines()
+               if line.startswith("gw_cache_requests_total") and 'result="hit"' in line)
+
+
+def test_a_cached_answer_is_served_until_the_invalidation_runs_after_indexing(stack):
     from kbgen.generator import generate_articles
     from kbgen.sheet import load_sheet
 
     articles = {a.doc_id: a for a in generate_articles(load_sheet("kb/product_sheet.yaml"))}
     index(stack, [change(a, 1, a.body_md) for a in articles.values()], invalidate=False)
 
-    first, cited = ask(stack)
+    _, cited = ask(stack)
     assert cited, "the mock echoes the sources, so the answer cites at least one"
     article = articles[cited[0]]
+    before = hits(stack)
+    ask(stack)
+    assert hits(stack) == before + 1, "the same prompt must be served from cache, or this proves nothing"
 
-    edited = article.body_md + "\n\nActualización: el valor pasa a USD 7777.\n"
-    index(stack, [change(article, 2, edited)], invalidate=False)
-    still_cached, _ = ask(stack)
-    assert still_cached == first and "7777" not in still_cached, "cache must be on, or this proves nothing"
+    index(stack, [change(article, 2, article.body_md)], invalidate=False)
+    ask(stack)
+    assert hits(stack) == before + 2, "without invalidation the cached answer is still served"
 
-    index(stack, [change(article, 3, edited)], invalidate=True)
-    fresh, _ = ask(stack)
-    assert "7777" in fresh and fresh != first
+    index(stack, [change(article, 3, article.body_md)], invalidate=True)
+    ask(stack)
+    assert hits(stack) == before + 2, "after the invalidation the same prompt is a miss again"
