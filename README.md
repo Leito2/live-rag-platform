@@ -304,6 +304,41 @@ Measured in the demo (mock model, 6 repeated questions, so an upper-bound style 
 lookups = 47.6 % hit rate**. Money saved is $0 here because the mock provider is free; the real saving is
 measured in the final test (M8).
 
+### Final test, local rehearsal
+
+The same agent on the same real stack (Postgres + Qdrant in Docker, the e5 model, the gateway), with a free-tier
+model instead of a local one: Groq `openai/gpt-oss-20b`, through the gateway, **$0** (`make final-test-local`;
+the provider key stays in the gateway's own `.env`). It is the dress rehearsal of the Cloud Run test, minus Cloud Run.
+
+**Measured result** (30 questions, stratified: 12 plain, 6 colloquial, 6 multi-hop, 6 unanswerable; seed 11;
+15.6 minutes, 63 gateway calls, 24k tokens in and 5.6k out, no call failed, cost $0):
+
+| Metric | Value |
+|---|---|
+| Correct, answerable questions | 0.67 (plain 0.50, colloquial 0.67, multi-hop 1.00) |
+| Correct, unanswerable questions (abstained) | 1.00 |
+| Abstention precision / recall / F1 | 0.43 / 1.00 / 0.60 |
+| False abstention | 0.33 |
+| Cites / citation precision | 1.00 / 1.00 |
+| Figure hallucination (a number outside the sources, even if retracted) | 0.25 |
+| Answers retracted after streaming | 0.47 |
+| TTFT p50 / p95 | 1.29 s / 1.63 s |
+
+What it says, without dressing it up. The agent never answered an unanswerable question and always cited, and
+the first token arrives in about 1.3 s, ten times faster than the local CPU model. But on this sample it is
+**too strict**: a third of the answerable questions ended in an abstention, and almost half of the answers were
+retracted after they had started streaming. The likely cause (not isolated here) is that this model writes
+longer answers (185 tokens on average) with figures the groundedness check cannot find in the sources, so the
+check retracts them: the cost of stream-then-retract showing up. n=30 is small, so every rate moves by 3 points
+per question. It is a smoke test of the whole path, not a benchmark.
+
+Getting this number took several attempts, which is itself a finding about free tiers. Gemma 4 on Google leaked its
+reasoning into the answer and stalled the stream. Groq's daily token quota ran out during repeated runs: the
+upstream HTTP 429 reached the client as a 503 (`all_providers_unavailable`), which made two runs 45 % and 81 %
+errors. The final script checks the quota with one request before it starts, asks again after a pause when a
+question fails, and prints one progress line per question. A free tier is fine for a rehearsal and not for
+repeating a large evaluation in one day.
+
 ## Part V — Proof
 ## Part VI — Run It Yourself
 

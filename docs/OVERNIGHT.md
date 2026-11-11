@@ -23,12 +23,14 @@
 - P1's containers (`realtime-fraud-detection-*`) came back by themselves when Docker Desktop started
   (`restart: unless-stopped`). They were not touched.
 
-## M8 final numbers: pending (cancelled on purpose)
-Four local runs gave no valid numbers: Gemma 4 on Google leaked its reasoning, two runs lost calls to Groq's
-spent daily token quota (HTTP 429 shown by the gateway as 503, 45 % and 81 % errors) and one died when the PC
-went to sleep. A fifth run (n=100, retries) was cancelled after 5 h. `make final-test-local` now defaults to
-n=30 (stratified: 12 simple, 6 paraphrase, 6 multi-hop, 6 no-answer), 30 s pause, 2 retries, a preflight that
-aborts if the quota is spent, and one progress line per question. Run it once on a day the Groq quota is fresh.
+## M8 local rehearsal (done, 2026-11-10 evening)
+n=30 stratified, Groq gpt-oss-20b via the gateway, 15.6 min, 63 calls, no errors, $0. Answerable correct 0.67,
+abstention recall 1.00 / precision 0.43, false abstention 0.33, figure hallucination 0.25, retracted 0.47, TTFT
+p50 1.29 s / p95 1.63 s. Numbers and analysis are in the README ("Final test, local rehearsal").
+Several earlier runs were invalid: Gemma 4 on Google leaked its reasoning; two runs hit Groq's spent daily token
+quota (HTTP 429 shown as 503, 45 % and 81 % errors); one died when the PC went to sleep; one (n=100) was
+cancelled after 5 h. Fix: preflight, retries, progress line, n=30.
+Docker cleanup ran afterwards: it also removed P1's images (no container was running); volumes untouched.
 
 ## Pending for you
 1. **Optional human check of the labels**: the 55 labels in `docs/results/m5/to_label.csv` were written by Claude Sonnet 5.5
