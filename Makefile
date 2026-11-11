@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 PROFILE ?= full-lite
-.PHONY: obs-demo eval-full judge-kappa api ttft-demo eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full final-test-local gcp-final-test analytics-export
+.PHONY: obs-demo eval-full judge-kappa api ttft-demo eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full final-test-local gcp-final-test analytics-export space-build index-cloud final-test-remote
 
 help:      ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -48,3 +48,10 @@ analytics-export:   ## M6b: Postgres -> Parquet -> BigQuery load jobs (needs the
 	uv run --extra bigquery python -m rag_analytics.main --once
 gcp-final-test:   ## Cloud Run final test: manual, see docs/FINAL_TEST.md
 	@echo "Run the deploy-final-test workflow by hand after docs/FINAL_TEST.md; it needs your GCP account"; exit 1
+
+space-build: ## Final test plan B: assemble the Hugging Face Space repository in dist/space
+	python scripts/build_space.py
+index-cloud: ## Load the knowledge base into Qdrant Cloud (QDRANT_URL, QDRANT_API_KEY in the environment)
+	python scripts/index_qdrant_cloud.py
+final-test-remote: ## Question set against a deployed API (SPACE_URL or API_URL, HF_TOKEN in the environment)
+	python scripts/final_test_remote.py

@@ -1,0 +1,12 @@
+# Gateway routes for the Space: one alias, two Groq models (each has its own free quota). Same chain as the
+# local rehearsal (scripts/final_test_local.py). No cache: every question is a real call.
+aliases:
+  fast:
+    chain:
+      - { provider: groq, model: "openai/gpt-oss-20b" }
+      - { provider: groq, model: "openai/gpt-oss-120b" }
+    max_tokens: 1024
+    cache: false
+    semantic_cache: false
+    ttft_timeout_s: 60
+    allow_degraded: false

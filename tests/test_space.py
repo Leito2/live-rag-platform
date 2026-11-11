@@ -1,0 +1,56 @@
+"""Plan B of the final test (Hugging Face Space): the files that get pushed keep the cost and secret rules."""
+import importlib.util
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SPACE = ROOT / "infra" / "space"
+GATEWAY = ROOT.parent / "llm-gateway"
+
+
+def load_build():
+    spec = importlib.util.spec_from_file_location("build_space", ROOT / "scripts" / "build_space.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_space_listens_on_the_port_a_space_exposes_and_does_not_run_as_root():
+    docker = (SPACE / "Dockerfile").read_text(encoding="utf-8")
+    start = (SPACE / "start.sh").read_text(encoding="utf-8")
+    readme = (SPACE / "README.md").read_text(encoding="utf-8")
+
+    assert "USER user" in docker and "EXPOSE 7860" in docker and "--port 7860" in start
+    assert "sdk: docker" in readme and "app_port: 7860" in readme
+
+
+def test_no_secret_is_written_in_the_space_files():
+    for path in SPACE.iterdir():
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"(gsk_|AIza|sk-ant-|hf_)[A-Za-z0-9_\-]{10,}", text), path
+    start = (SPACE / "start.sh").read_text(encoding="utf-8")
+    assert "GW_GROQ_API_KEY" not in start  # it arrives as a Space secret, the script only inherits it
+
+
+def test_the_routes_use_only_free_groq_models_and_no_cache():
+    routes = (SPACE / "routes.yaml").read_text(encoding="utf-8")
+
+    assert "anthropic" not in routes and "provider: groq" in routes and "cache: false" in routes
+
+
+@pytest.mark.skipif(not GATEWAY.exists(), reason="the sibling llm-gateway repo is not available")
+def test_the_build_assembles_the_space_without_secrets_tests_or_caches(tmp_path):
+    out = tmp_path / "space"
+
+    load_build().build(out, ROOT, GATEWAY)
+
+    names = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
+    for needed in ("Dockerfile", "start.sh", "routes.yaml", "README.md", "uv.lock", "pyproject.toml",
+                   "gateway/pyproject.toml", "gateway/uv.lock", "gateway/config/providers.yaml",
+                   "services/api/pyproject.toml", "packages/ragcore/pyproject.toml"):
+        assert needed in names, needed
+    assert not [n for n in names if n.endswith((".env", "clients.yaml", ".pyc")) or "/tests/" in n
+                or "__pycache__" in n or ".venv" in n]
+    assert b"\r" not in (out / "start.sh").read_bytes()  # a CRLF script does not run on Linux

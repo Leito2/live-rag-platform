@@ -23,3 +23,38 @@ The same test already runs locally through the gateway (see `docs/results/m8/`).
 ## After
 1. Run the workflow with `destroy`. The BigQuery dataset stays (no cost at rest).
 2. Screenshot the GCP console with no active resources, and the billing page showing $0.
+
+# Plan B: Hugging Face Space (free, no card)
+
+For when a GCP account is not possible. Same test, same question set, same numbers; only the host changes. The
+Space runs the API and the gateway in one container (`infra/space/`), the index is a Qdrant Cloud free cluster,
+and the model is Groq's free tier. Verified here: the image builds, both processes start and answer `/healthz`
+(568 MB of RAM at rest; a free Space has 16 GB). Not verified: a real Space build, and that its CPU runs the
+int8 model (if the API fails to start with an ONNX error, download `model_quint8_avx2.onnx` in the Dockerfile instead and set the Space variable `MODEL_FILE` to it).
+
+## Before (once, by the owner)
+1. Hugging Face account: https://huggingface.co/join
+2. Qdrant Cloud free cluster (no card): https://cloud.qdrant.io. Note the cluster URL and create an API key.
+3. A Hugging Face **write** token for the push (Settings > Access Tokens) and a **read** token for the test.
+4. Space: https://huggingface.co/new-space (SDK Docker, Blank, CPU basic, **Private**). Under Settings >
+   Variables and secrets add the secrets `QDRANT_URL`, `QDRANT_API_KEY` and `GW_GROQ_API_KEY` (the Groq key
+   the gateway already uses). Never paste a key in a chat, a file or a commit.
+
+## Run
+1. `python scripts/build_space.py` assembles `dist/space` (git-ignored, about 2 MB: no secrets, no tests).
+2. Push it to the Space (the password is the write token):
+   ```bash
+   cd dist/space && git init -b main && git add -A && git commit -m "final test"
+   git remote add space https://huggingface.co/spaces/<user>/<space>
+   git push space main --force
+   ```
+   The Space builds the image (5 to 10 minutes, it downloads the model) and starts it.
+3. Load the knowledge base into the cluster from this machine:
+   `QDRANT_URL=... QDRANT_API_KEY=... python scripts/index_qdrant_cloud.py` (340 articles, 660 chunks, idempotent).
+4. Run the test: `SPACE_URL=https://<user>-<space>.hf.space HF_TOKEN=<read token> python scripts/final_test_remote.py`.
+   For the cold start, use Settings > Factory reboot first: the script times how long `/healthz` takes to answer.
+5. The numbers land in `docs/results/m8/remote.json`; copy them into the README next to the local ones.
+
+## After
+Pause or delete the Space (Settings), delete the Qdrant cluster, revoke the three tokens and the Groq key if it
+was created for this test.

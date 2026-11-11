@@ -32,11 +32,18 @@ quota (HTTP 429 shown as 503, 45 % and 81 % errors); one died when the PC went t
 cancelled after 5 h. Fix: preflight, retries, progress line, n=30.
 Docker cleanup ran afterwards: it also removed P1's images (no container was running); volumes untouched.
 
+## Plan B prepared: Hugging Face Space (no card)
+`infra/space/` (Dockerfile, start.sh, routes, Space README), `scripts/build_space.py` (assembles `dist/space`, 2 MB),
+`scripts/index_qdrant_cloud.py` (340 articles, 660 chunks, idempotent, tested on a local Qdrant),
+`scripts/final_test_remote.py` + `rag_eval.remote` (SSE client, unit-tested). The image built and ran locally
+(API and gateway answered `/healthz`, 568 MB RAM). Not done: a real Space build and run (needs the owner's accounts).
+Steps: `docs/FINAL_TEST.md`, section "Plan B".
+
 ## Pending for you
 1. **Optional human check of the labels**: the 55 labels in `docs/results/m5/to_label.csv` were written by Claude Sonnet 5.5
    (kappa 0.24 vs the gemma3:4b judge, below 0.6). If you relabel by hand, rerun `make judge-kappa`.
 2. **System settings I did not change**: `setx OLLAMA_MAX_LOADED_MODELS 1`, `.wslconfig` swap 2 GB -> 4 GB, then `wsl --shutdown`.
-3. **GCP free-trial account**, a project, the billing account id, and a Qdrant Cloud free cluster.
+3. **Either** a GCP free-trial account (project, billing id) **or** plan B: Hugging Face account, Space, Qdrant Cloud free cluster, tokens (see `docs/FINAL_TEST.md`).
 4. **Cloud Run deploy and test**: follow `docs/FINAL_TEST.md`, then repeat the question set against the Cloud Run URL
    and replace the local numbers with the cloud ones (cold and warm).
 5. **CV bullets**: the memory `cv-bullets-pending` is ready to fill with the measured numbers (not stored in the repo).

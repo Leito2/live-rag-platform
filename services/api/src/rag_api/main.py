@@ -21,6 +21,7 @@ DEFAULTS = {
     "QDRANT_URL": "http://localhost:6333",
     "DATABASE_URL": "postgresql://rag:rag@localhost:5432/rag",
     "MODEL_DIR": "models/multilingual-e5-small",
+    "MODEL_FILE": "model_qint8_avx512_vnni.onnx",
     "GATEWAY_URL": "http://localhost:8080",
     "GATEWAY_API_KEY": "",
     "GATEWAY_ALIAS": "fast",
@@ -42,7 +43,7 @@ def _flag(value: str) -> bool:
 def build_app(env: dict[str, str] | None = None) -> FastAPI:
     cfg = {**DEFAULTS, **(env if env is not None else os.environ)}
     model_dir = Path(cfg["MODEL_DIR"])
-    embedder = OnnxEmbedder(model_dir / "model_qint8_avx512_vnni.onnx", model_dir / "tokenizer.json")
+    embedder = OnnxEmbedder(model_dir / cfg["MODEL_FILE"], model_dir / "tokenizer.json")
     embedder.embed_query("warm up")  # load the model now, not on the first user's request
     if cfg["INDEX"] == "pgvector":
         index = PgVectorIndex(cfg["DATABASE_URL"])
