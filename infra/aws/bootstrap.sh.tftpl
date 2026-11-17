@@ -1,0 +1,13 @@
+#!/bin/bash
+# First boot only (cloud-init): build the image from the bundle in S3 and start it. Nothing secret is written
+# here: the three keys are read from SSM Parameter Store with the instance role.
+set -euxo pipefail
+dnf install -y docker
+systemctl enable --now docker
+mkdir -p /opt/app && cd /opt/app
+aws s3 cp "s3://${bucket}/${bundle_key}" bundle.tgz --region ${region}
+tar xzf bundle.tgz
+docker build -t rag-space .
+get() { aws ssm get-parameter --with-decryption --name "${prefix}/$1" --query Parameter.Value --output text --region ${region}; }
+export QDRANT_URL="$(get QDRANT_URL)" QDRANT_API_KEY="$(get QDRANT_API_KEY)" GW_GROQ_API_KEY="$(get GW_GROQ_API_KEY)"
+docker run -d --name rag --restart unless-stopped -p 80:7860 -e QDRANT_URL -e QDRANT_API_KEY -e GW_GROQ_API_KEY rag-space

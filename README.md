@@ -6,7 +6,7 @@
 unanswerable question; first token p95 1.6 s with a free-tier model; total cost $0._
 
 **Status:** 🟢 M0–M6b built and measured locally, M7 (Terraform, Cloud Run image) written and validated but never applied,
-M8 rehearsed locally and run again through a public tunnel with the index in Qdrant Cloud; a run on a cloud host is not done (GCP needs a card, and Hugging Face Docker Spaces are paid for free accounts). Full design in [`PLAN.md`](PLAN.md) (Spanish). Courses behind it: Stream engines
+M8 rehearsed locally and run again through a public tunnel with the index in Qdrant Cloud; a run on a cloud host is not done yet (GCP rejected the card, Hugging Face Docker Spaces are paid; the AWS Free Plan deployment in `infra/aws` is written and validated, not applied). Full design in [`PLAN.md`](PLAN.md) (Spanish). Courses behind it: Stream engines
 (Spark for ML ingestion), LLM Token Streaming, Grafana & latency engineering (Learning vault).
 
 ## TL;DR — Results at a Glance

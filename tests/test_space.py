@@ -95,3 +95,26 @@ def test_the_tunnel_script_finds_the_public_address_and_keeps_secrets_off_the_co
     assert '"HF_TOKEN": ""' in source  # the Hugging Face token never goes to the tunnel
     assert all(f'"{name}"' in source for name in module.SECRETS)
     assert "-e\", name" in source or '("-e", name)' in source  # by name, never name=value
+
+
+def test_aws_secrets_script_passes_values_through_a_file_not_the_command_line(monkeypatch):
+    path = ROOT / "scripts" / "aws_put_secrets.py"
+    spec = importlib.util.spec_from_file_location("aws_put_secrets", path)
+    sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(ROOT / "scripts"))
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen["command"] = command
+        value_arg = command[command.index("--value") + 1]
+        seen["file_text"] = Path(value_arg.removeprefix("file:///").removeprefix("file://")).read_text("utf-8")
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    module.put("QDRANT_API_KEY", "s3cr3t-value", "/p", "us-east-1")
+
+    assert "s3cr3t-value" not in " ".join(seen["command"])
+    assert seen["file_text"] == "s3cr3t-value"

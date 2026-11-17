@@ -1,4 +1,40 @@
-# Final test checklist (Cloud Run, free trial, $0)
+# Final test checklist
+
+Order of preference: **AWS Free Plan** (next section, ADR-0006), then the GCP free trial, then the tunnel
+test that already ran. Only the owner can create the cloud account.
+
+# Plan A: AWS Free Plan (US$200 credits, no charge unless you upgrade)
+
+Written and `terraform validate`d, never applied. What it deploys: one `t3.small` EC2 instance running the
+same container as the tunnel test (API + gateway), built on first boot from a 2 MB bundle in a private S3
+bucket; the index is Qdrant Cloud and the model is Groq's free tier. See `docs/adr/0006-aws-free-plan-for-the-final-test.md`.
+
+## Before (once, by the owner)
+1. Create the AWS account at https://aws.amazon.com/free and **choose the Free Plan**, not the Paid Plan. A card
+   is requested at sign-up; check that yours is accepted. Never upgrade the account.
+2. Create an IAM user (or use IAM Identity Center) with programmatic access, install the AWS CLI and run
+   `aws configure`. Do not paste the keys anywhere else.
+3. Fill `.env.space` (copy `.env.space.example`): `QDRANT_URL`, `QDRANT_API_KEY`, `GW_GROQ_API_KEY`.
+4. In the EC2 console, check that `t3.small` is offered under your Free Plan (the list changes). If not, use
+   another type of the allowed set in `infra/aws/variables.tf` (`t3.micro` has 1 GB: tight).
+
+## Run
+1. `python scripts/aws_put_secrets.py` copies the three keys to SSM Parameter Store (SecureString).
+2. `python scripts/build_space.py` then `tar -czf dist/space.tgz -C dist/space .`
+3. `python scripts/index_qdrant_cloud.py` if the cluster is empty (it is idempotent).
+4. `cd infra/aws && terraform init && terraform apply -var allowed_cidr=<your public ip>/32`
+   (add `-var alert_email=you@example.com` for the budget warning). The first boot builds the image: wait about
+   10 minutes until `curl <api_url>/healthz` answers.
+5. `API_URL=<api_url> python scripts/final_test_remote.py --out docs/results/m8/aws.json` (the Hugging Face token
+   is never sent to a host that is not Hugging Face).
+6. Cold start: `aws ec2 stop-instances --instance-ids <id>`, wait for `stopped`, `start-instances`, and run the
+   script again; it times how long `/healthz` takes to answer.
+
+## After
+`terraform destroy`, then delete the three SSM parameters, revoke the IAM keys and check the Billing page shows
+no charges. Copy the numbers into the README next to the local and tunnel ones.
+
+# Plan D: GCP free trial, Cloud Run (the owner's card was not accepted)
 
 Nothing here has been executed yet: it needs a Google Cloud free-trial account that only the owner can create.
 The same test already runs locally through the gateway (see `docs/results/m8/`).

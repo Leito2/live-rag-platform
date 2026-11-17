@@ -1,6 +1,6 @@
 # ADR-0004: The final cloud test costs US$0
 
-- **Status:** accepted
+- **Status:** accepted; the GCP part is superseded by ADR-0006 (AWS Free Plan)
 - **Date:** 2026-11-06
 
 ## Context

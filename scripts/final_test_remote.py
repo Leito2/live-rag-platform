@@ -69,6 +69,8 @@ def main() -> None:
     if not url:
         sys.exit("set SPACE_URL (or API_URL) in the environment or in .env.space")
     token = os.environ.get("HF_TOKEN") or None
+    if token and not url.split("//")[-1].split("/")[0].endswith((".hf.space", "huggingface.co")):
+        token = None  # the Hugging Face token goes to Hugging Face hosts only, never to another server
     cold = cold_start_seconds(url, token, args.wait)
     summary = asyncio.run(run(url, token, args))
     args.out.parent.mkdir(parents=True, exist_ok=True)
