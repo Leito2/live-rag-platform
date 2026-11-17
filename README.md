@@ -20,7 +20,7 @@ All numbers are local (8 GB laptop, CPU) and come from the sections below; none 
 | Platform overhead before the model (mock) | TTFT p50 33 ms, p95 71 ms | Streaming with SSE |
 | Unanswerable questions, plain pipeline vs agent | never abstains vs abstains on ~42 % (qwen3:1.7b, 60 questions) | Evaluation harness |
 | Free-tier model through the gateway (n=30) | answerable correct 0.67, abstention recall 1.00 / precision 0.43, TTFT p95 1.6 s | Final test, local rehearsal |
-| LLM judge vs 55 labels | kappa 0.24, below the 0.6 bar, labels by an LLM: **not validated** | Judge validation |
+| LLM judge vs 55 labels | kappa 0.34 (0.24 with the first label set), below the 0.6 bar, labels by LLMs: **not validated** | Judge validation |
 | Answer cache (mock, repeated questions) | 47.6 % hits; the cached answer is dropped once the edit is indexed (integration test) | Cost engineering |
 | Cloud cost | $0 so far; Cloud Run image 226 MB compressed | `docs/FINAL_TEST.md` |
 ## Part I — The Big Picture
@@ -290,7 +290,7 @@ Some qualities (is every claim supported, not just every number) need a judge mo
 if it agrees with a person: `make eval-full` writes 60 answers to `to_label.csv`, you fill in `yes`/`no`, and
 `make judge-kappa` computes Cohen's kappa between your labels and the judge's. The judge counts for
 conclusions only if kappa >= 0.6, a threshold fixed before measuring; below it, its numbers are reported as
-signals. **Result: kappa = 0.24 on 55 answers, below the threshold, so the judge numbers are signals only.** Raw agreement is 45/55 (82 %): all 10 disagreements are the judge saying "no" to an answer that is supported (it is too strict, e.g. on `0,3%` vs a source with `0.3%`, or on honest abstentions). Caveat: the sample has only 2 "no" labels, which makes kappa harsh, and the labels were written by an LLM (Claude Sonnet 5.5) after checking every figure of every answer against its full sources, not by a person; a human pass remains open (`docs/results/m5/to_label.csv` keeps the labels, the original sheet had the column empty).
+signals. **Result: kappa = 0.34 on 55 answers, below the threshold, so the judge numbers are signals only.** Raw agreement is 46/55 (84 %): all 9 disagreements are the judge saying "no" to an answer that is supported (it is too strict, e.g. on `0,3%` vs a source with `0.3%`, or on honest abstentions); it never said "yes" to an answer the labelers rejected. Caveats: the sample has only 3 "no" labels, which makes kappa harsh, and the labels were written by models, not by a person. A first set by Claude Sonnet 5.5 (2 "no", kappa 0.24) and a second, independent set by an Opus 5.5 subagent at high effort (3 "no", kappa 0.34, the one in force) differ in a single row of 55, so the two labelers agree with each other far more than with the judge. A human pass remains open (`docs/results/m5/to_label.csv` keeps the labels, the original sheet had the column empty).
 
 ### Observability
 
@@ -397,7 +397,7 @@ If another stack already uses ports 5432, 9092 or 8000, override them:
 - **The agent trades answers for safety, and the price is visible.** It never answered an unanswerable question,
   but with a free-tier model a third of the answerable ones ended in an abstention. Next step: tune the
   groundedness check (it rejects figures in longer answers) before adding more stages.
-- **Judge numbers need humans.** The judge disagreed with the labels (kappa 0.24) and the labels were written by
+- **Judge numbers need humans.** The judge disagreed with the labels (kappa 0.34) and the labels were written by
   an LLM, so no quality claim rests on the judge. Relabeling by hand is the cheapest improvement left.
 - **Free tiers are for rehearsals.** Quotas ended several runs, and one provider's model leaked its reasoning into
   the answers. The final script now checks quota first and retries, and the plan keeps cost at $0.
