@@ -38,7 +38,8 @@ int8 model (if the API fails to start with an ONNX error, download `model_quint8
 3. A Hugging Face **write** token for the push (Settings > Access Tokens) and a **read** token for the test.
 4. Space: https://huggingface.co/new-space (SDK Docker, Blank, CPU basic, **Private**). Under Settings >
    Variables and secrets add the secrets `QDRANT_URL`, `QDRANT_API_KEY` and `GW_GROQ_API_KEY` (the Groq key
-   the gateway already uses). Never paste a key in a chat, a file or a commit.
+   the gateway already uses). Never paste a key in a chat or a commit.
+   Local copies live in `.env.space` (git-ignored, template already created): fill it in; the two scripts read it by themselves.
 
 ## Run
 1. `python scripts/build_space.py` assembles `dist/space` (git-ignored, about 2 MB: no secrets, no tests).
@@ -50,8 +51,8 @@ int8 model (if the API fails to start with an ONNX error, download `model_quint8
    ```
    The Space builds the image (5 to 10 minutes, it downloads the model) and starts it.
 3. Load the knowledge base into the cluster from this machine:
-   `QDRANT_URL=... QDRANT_API_KEY=... python scripts/index_qdrant_cloud.py` (340 articles, 660 chunks, idempotent).
-4. Run the test: `SPACE_URL=https://<user>-<space>.hf.space HF_TOKEN=<read token> python scripts/final_test_remote.py`.
+   `python scripts/index_qdrant_cloud.py` (reads `.env.space`; 340 articles, 660 chunks, idempotent).
+4. Run the test: `python scripts/final_test_remote.py` (`SPACE_URL` and the read `HF_TOKEN` come from `.env.space`).
    For the cold start, use Settings > Factory reboot first: the script times how long `/healthz` takes to answer.
 5. The numbers land in `docs/results/m8/remote.json`; copy them into the README next to the local ones.
 

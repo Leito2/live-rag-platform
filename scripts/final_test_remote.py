@@ -62,9 +62,12 @@ def main() -> None:
     parser.add_argument("--wait", type=float, default=600, help="seconds to wait for a sleeping Space")
     parser.add_argument("--out", type=Path, default=Path("docs/results/m8/remote.json"))
     args = parser.parse_args()
+    from envfile import load_env_file  # scripts/ is on sys.path when run as a script
+
+    load_env_file()
     url = (os.environ.get("SPACE_URL") or os.environ.get("API_URL") or "").rstrip("/")
     if not url:
-        sys.exit("set SPACE_URL (or API_URL) in the environment")
+        sys.exit("set SPACE_URL (or API_URL) in the environment or in .env.space")
     token = os.environ.get("HF_TOKEN") or None
     cold = cold_start_seconds(url, token, args.wait)
     summary = asyncio.run(run(url, token, args))

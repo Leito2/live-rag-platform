@@ -1,6 +1,6 @@
 """Load the 340-article knowledge base into a Qdrant Cloud cluster (final test, plan B and Cloud Run).
 
-    QDRANT_URL=https://xxxx.cloud.qdrant.io:6333 QDRANT_API_KEY=... python scripts/index_qdrant_cloud.py
+    python scripts/index_qdrant_cloud.py     # QDRANT_URL and QDRANT_API_KEY: environment or .env.space
 
 Same code path as the local stack (`process_batch`: chunk, embed, upsert under deterministic ids), but only
 Qdrant is written, so no Postgres is needed. The alias `kb_live` is created like the ingest job does. The URL
@@ -37,9 +37,12 @@ class MemoryVersions:
 
 
 def main() -> None:
+    from envfile import load_env_file  # scripts/ is on sys.path when run as a script
+
+    load_env_file()
     url, key = os.environ.get("QDRANT_URL"), os.environ.get("QDRANT_API_KEY")
     if not url or not key:
-        sys.exit("set QDRANT_URL and QDRANT_API_KEY in the environment (they are never printed)")
+        sys.exit("set QDRANT_URL and QDRANT_API_KEY in the environment or .env.space (never printed)")
     model = Path(os.environ.get("MODEL_DIR", "models/multilingual-e5-small"))
     embedder = OnnxEmbedder(model / "model_qint8_avx512_vnni.onnx", model / "tokenizer.json")
     client = QdrantClient(url=url, api_key=key, timeout=120)

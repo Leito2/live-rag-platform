@@ -1,5 +1,6 @@
 """Plan B of the final test (Hugging Face Space): the files that get pushed keep the cost and secret rules."""
 import importlib.util
+import os
 import re
 from pathlib import Path
 
@@ -54,3 +55,24 @@ def test_the_build_assembles_the_space_without_secrets_tests_or_caches(tmp_path)
     assert not [n for n in names if n.endswith((".env", "clients.yaml", ".pyc")) or "/tests/" in n
                 or "__pycache__" in n or ".venv" in n]
     assert b"\r" not in (out / "start.sh").read_bytes()  # a CRLF script does not run on Linux
+
+
+def test_env_file_fills_only_missing_and_non_empty(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("envfile", ROOT / "scripts" / "envfile.py")
+    envfile = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(envfile)
+    load_env_file = envfile.load_env_file
+
+    f = tmp_path / ".env.space"
+    f.write_text("# c\nA_KEY=one\nB_KEY=\nC_KEY=\"two\"\nD_KEY=kept\n", encoding="utf-8")
+    monkeypatch.delenv("A_KEY", raising=False)
+    monkeypatch.delenv("B_KEY", raising=False)
+    monkeypatch.delenv("C_KEY", raising=False)
+    monkeypatch.setenv("D_KEY", "already")
+    try:
+        assert load_env_file(f) == ["A_KEY", "C_KEY"]
+        assert os.environ["A_KEY"] == "one" and os.environ["C_KEY"] == "two"
+        assert "B_KEY" not in os.environ and os.environ["D_KEY"] == "already"
+    finally:
+        for k in ("A_KEY", "C_KEY"):
+            os.environ.pop(k, None)

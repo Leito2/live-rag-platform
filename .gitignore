@@ -11,6 +11,7 @@ build/
 
 # Environment & secrets
 .env
+.env.space
 *.pem
 *.key
 config/clients.yaml
