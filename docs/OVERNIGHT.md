@@ -39,11 +39,19 @@ Docker cleanup ran afterwards: it also removed P1's images (no container was run
 (API and gateway answered `/healthz`, 568 MB RAM). Not done: a real Space build and run (needs the owner's accounts).
 Steps: `docs/FINAL_TEST.md`, section "Plan B".
 
+## Plan C ran: local container behind a public tunnel (2026-11-17)
+Hugging Face Docker Spaces are paid for free accounts (forum reports, July to September 2026) and GCP rejected the
+card, so plan B is not possible at $0. `make final-test-tunnel` builds the Space image, runs it in local Docker,
+exposes it with a Cloudflare quick tunnel and runs the 30 questions through the public URL; the index is the
+Qdrant Cloud free cluster (loaded with `scripts/index_qdrant_cloud.py`). Result: no failed question, same quality
+as the local rehearsal, TTFT p50 2.02 s / p95 2.60 s (local 1.29 / 1.63). Not a cloud host: no cold start measured.
+Keys live in `.env.space` (git-ignored). The Hugging Face token is never sent to the tunnel.
+
 ## Pending for you
 1. **Optional human check of the labels**: the 55 labels in `docs/results/m5/to_label.csv` were written by Claude Sonnet 5.5
    (kappa 0.24 vs the gemma3:4b judge); a second independent set by an Opus 5.5 subagent (high effort) differs in one row of 55. Both label sets are LLM labels. With the gemma3:4b judge kappa was 0.34; after fixing the judge input (citation markers) and using `gpt-oss-120b` as judge (`scripts/rejudge.py`) it is **0.79**, above 0.6. If you relabel by hand, rerun `make judge-kappa`.
 2. **System settings I did not change**: `setx OLLAMA_MAX_LOADED_MODELS 1`, `.wslconfig` swap 2 GB -> 4 GB, then `wsl --shutdown`.
-3. **Either** a GCP free-trial account (project, billing id) **or** plan B: Hugging Face account, Space, Qdrant Cloud free cluster, tokens (see `docs/FINAL_TEST.md`).
+3. **Only if you want a real cloud host:** a GCP free-trial account (project, billing id). Plan B (Hugging Face Space) needs a paid plan; plan C already ran (see above). Revoke the Hugging Face tokens and the Qdrant Cloud key when you finish, and delete the cluster if you do not need it.
 4. **Cloud Run deploy and test**: follow `docs/FINAL_TEST.md`, then repeat the question set against the Cloud Run URL
    and replace the local numbers with the cloud ones (cold and warm).
 5. **CV bullets**: the memory `cv-bullets-pending` is ready to fill with the measured numbers (not stored in the repo).

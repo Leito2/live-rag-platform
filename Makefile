@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 PROFILE ?= full-lite
-.PHONY: obs-demo eval-full judge-kappa api ttft-demo eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full final-test-local gcp-final-test analytics-export space-build index-cloud final-test-remote
+.PHONY: obs-demo eval-full judge-kappa api ttft-demo eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full final-test-local gcp-final-test analytics-export space-build index-cloud final-test-remote final-test-tunnel
 
 help:      ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -55,3 +55,6 @@ index-cloud: ## Load the knowledge base into Qdrant Cloud (QDRANT_URL, QDRANT_AP
 	python scripts/index_qdrant_cloud.py
 final-test-remote: ## Question set against a deployed API (SPACE_URL or API_URL, HF_TOKEN in the environment)
 	python scripts/final_test_remote.py
+
+final-test-tunnel: ## Final test plan C: the Space image on this machine behind a free Cloudflare tunnel (needs Docker + .env.space)
+	uv run python scripts/final_test_tunnel.py

@@ -2,6 +2,7 @@
 import importlib.util
 import os
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -76,3 +77,21 @@ def test_env_file_fills_only_missing_and_non_empty(tmp_path, monkeypatch):
     finally:
         for k in ("A_KEY", "C_KEY"):
             os.environ.pop(k, None)
+
+
+def test_the_tunnel_script_finds_the_public_address_and_keeps_secrets_off_the_command_line():
+    path = ROOT / "scripts" / "final_test_tunnel.py"
+    spec = importlib.util.spec_from_file_location("final_test_tunnel", path)
+    sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(ROOT / "scripts"))
+    log = "INF Requesting new quick Tunnel\nINF |  https://calm-river-1234.trycloudflare.com  |\n"
+    assert module.find_tunnel_url(log) == "https://calm-river-1234.trycloudflare.com"
+    assert module.find_tunnel_url("INF starting") is None
+    source = path.read_text(encoding="utf-8")
+    assert '"HF_TOKEN": ""' in source  # the Hugging Face token never goes to the tunnel
+    assert all(f'"{name}"' in source for name in module.SECRETS)
+    assert "-e\", name" in source or '("-e", name)' in source  # by name, never name=value

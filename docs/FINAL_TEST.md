@@ -24,7 +24,18 @@ The same test already runs locally through the gateway (see `docs/results/m8/`).
 1. Run the workflow with `destroy`. The BigQuery dataset stays (no cost at rest).
 2. Screenshot the GCP console with no active resources, and the billing page showing $0.
 
-# Plan B: Hugging Face Space (free, no card)
+# Plan C (what ran): the Space image on this machine behind a free tunnel
+
+Plan B below stopped being free: Hugging Face now marks Docker Spaces as paid for free accounts. Plan C needs
+Docker, a Qdrant Cloud free cluster and a Groq key, all in `.env.space` (git-ignored; copy `.env.space.example`):
+
+1. `python scripts/index_qdrant_cloud.py` once (340 articles, 660 chunks; idempotent).
+2. `make final-test-tunnel` builds `dist/space`, the image `rag/space:tunnel`, runs it with the three secrets
+   passed by name, starts a `cloudflare/cloudflared` container for the public URL, asks the 30 questions through
+   it and removes both containers. Numbers go to `docs/results/m8/tunnel.json`. `--no-build` reuses the image.
+It does not measure a cloud host's cold start or CPU. The URL is random and lives only during the run.
+
+# Plan B: Hugging Face Space (needs a paid plan for Docker today)
 
 For when a GCP account is not possible. Same test, same question set, same numbers; only the host changes. The
 Space runs the API and the gateway in one container (`infra/space/`), the index is a Qdrant Cloud free cluster,

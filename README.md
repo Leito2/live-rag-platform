@@ -6,7 +6,7 @@
 unanswerable question; first token p95 1.6 s with a free-tier model; total cost $0._
 
 **Status:** 🟢 M0–M6b built and measured locally, M7 (Terraform, Cloud Run image) written and validated but never applied,
-M8 rehearsed locally; the cloud run is waiting for an account (plan B: a free Hugging Face Space). Full design in [`PLAN.md`](PLAN.md) (Spanish). Courses behind it: Stream engines
+M8 rehearsed locally and run again through a public tunnel with the index in Qdrant Cloud; a run on a cloud host is not done (GCP needs a card, and Hugging Face Docker Spaces are paid for free accounts). Full design in [`PLAN.md`](PLAN.md) (Spanish). Courses behind it: Stream engines
 (Spark for ML ingestion), LLM Token Streaming, Grafana & latency engineering (Learning vault).
 
 ## TL;DR — Results at a Glance
@@ -19,7 +19,7 @@ All numbers are local (8 GB laptop, CPU) and come from the sections below; none 
 | Hybrid retrieval, Recall@5 | 0.92 (Qdrant) / 0.94 (pgvector) vs 0.84 dense only | Qdrant vs pgvector |
 | Platform overhead before the model (mock) | TTFT p50 33 ms, p95 71 ms | Streaming with SSE |
 | Unanswerable questions, plain pipeline vs agent | never abstains vs abstains on ~42 % (qwen3:1.7b, 60 questions) | Evaluation harness |
-| Free-tier model through the gateway (n=30) | answerable correct 0.67, abstention recall 1.00 / precision 0.43, TTFT p95 1.6 s | Final test, local rehearsal |
+| Free-tier model through the gateway (n=30) | answerable correct 0.67, abstention recall 1.00 / precision 0.43, TTFT p95 1.6 s local, 2.6 s through a public tunnel to a cloud index | Final test |
 | LLM judge vs 55 labels | kappa 0.79 with `gpt-oss-120b` as judge (0.34 with `gemma3:4b`), above the 0.6 bar; labels by LLMs, no human pass yet | Judge validation |
 | Answer cache (mock, repeated questions) | 47.6 % hits; the cached answer is dropped once the edit is indexed (integration test) | Cost engineering |
 | Cloud cost | $0 so far; Cloud Run image 226 MB compressed | `docs/FINAL_TEST.md` |
@@ -354,14 +354,39 @@ errors. The final script checks the quota with one request before it starts, ask
 question fails, and prints one progress line per question. A free tier is fine for a rehearsal and not for
 repeating a large evaluation in one day.
 
+### Final test through a public tunnel (index in the cloud)
+
+GCP needs a card that was not accepted, and Hugging Face Docker Spaces turned out to be paid for free accounts, so
+there is **no cloud host in this project**. What was run instead (`make final-test-tunnel`, $0, no account):
+the image that would have run on the Space (query API + gateway in one container) runs
+on this laptop; the index is a **Qdrant Cloud** free cluster (340 articles, 660 chunks); the model is Groq's free
+tier; a Cloudflare quick tunnel gives it a public URL, and the same 30 questions go over HTTP/SSE through that
+URL. It measures the real network path and a cloud index. It does **not** measure a cloud host's cold start or
+its CPU, and the container shares a laptop with everything else.
+
+| Metric | Local stack | Tunnel + Qdrant Cloud |
+|---|---|---|
+| Correct, answerable questions | 0.67 | 0.67 |
+| Abstention precision / recall | 0.43 / 1.00 | 0.43 / 1.00 |
+| False abstention | 0.33 | 0.33 |
+| Figure hallucination | 0.25 | 0.21 |
+| Answers retracted after streaming | 0.47 | 0.43 |
+| Cites / citation precision | 1.00 / 1.00 | 1.00 / 1.00 |
+| Failed questions | 0 | 0 |
+| TTFT p50 / p95 | 1.29 s / 1.63 s | 2.02 s / 2.60 s |
+
+The answers behave the same (small differences are the model's sampling on n=30), and the first token takes about
+0.7 s longer: the trip to the tunnel and to Qdrant Cloud in another region. A cold start was not measured: the
+container was already running when the questions began.
+
 ## Part V — Proof
 
 - **Tests:** 260 unit tests run in CI with no Docker or network; 36 integration tests run against real Postgres,
   Redpanda, Qdrant and the gateway (`make test-integration`).
 - **Measurements:** every number above has a command (`make freshness-demo`, `eval-retrieval`, `ttft-demo`,
-  `eval-full`, `final-test-local`); raw results go to `docs/results/` (not committed, numbers only).
+  `eval-full`, `final-test-local`, `final-test-tunnel`); raw results go to `docs/results/` (not committed, numbers only).
 - **Dashboards:** K2 and K3 captures in `docs/img/`.
-- **Not proven yet:** the Cloud Run (or Space) cold and warm TTFT, a human-validated judge, and any run larger
+- **Not proven yet:** a run on a real cloud host (cold start, its CPU), a human-validated judge, and any run larger
   than 30 questions with the free-tier model.
 
 ## Part VI — Run It Yourself
