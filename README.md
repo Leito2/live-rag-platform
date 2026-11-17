@@ -2,12 +2,27 @@
 
 > RAG over a knowledge base that changes: Postgres outbox/CDC → Kafka → Spark Structured Streaming → Qdrant + pgvector,
 > an agentic LangGraph retriever that cites or abstains, token streaming over SSE, and a final test on Cloud Run with
-> a free-tier LLM. **Headline (to be measured):** _index freshness p95 {F}s, faithfulness {G}, total cloud cost $0._
+> a free-tier LLM. **Headline (measured locally):** _an edit is searchable in p95 2.1 s; the agent never answered an
+unanswerable question; first token p95 1.6 s with a free-tier model; total cost $0._
 
-**Status:** 🟡 M0 bootstrap. Full design in [`PLAN.md`](PLAN.md) (Spanish). Courses behind it: Stream engines
+**Status:** 🟢 M0–M6b built and measured locally, M7 (Terraform, Cloud Run image) written and validated but never applied,
+M8 rehearsed locally; the cloud run is waiting for an account (plan B: a free Hugging Face Space). Full design in [`PLAN.md`](PLAN.md) (Spanish). Courses behind it: Stream engines
 (Spark for ML ingestion), LLM Token Streaming, Grafana & latency engineering (Learning vault).
 
 ## TL;DR — Results at a Glance
+
+All numbers are local (8 GB laptop, CPU) and come from the sections below; none is from a cloud run yet.
+
+| What | Result | Where |
+|---|---|---|
+| Edit → retrievable (20 probes) | p50 1.8 s, p95 ~2.1 s, both Qdrant and pgvector | Measuring freshness |
+| Hybrid retrieval, Recall@5 | 0.92 (Qdrant) / 0.94 (pgvector) vs 0.84 dense only | Qdrant vs pgvector |
+| Platform overhead before the model (mock) | TTFT p50 33 ms, p95 71 ms | Streaming with SSE |
+| Unanswerable questions, plain pipeline vs agent | never abstains vs abstains on ~42 % (qwen3:1.7b, 60 questions) | Evaluation harness |
+| Free-tier model through the gateway (n=30) | answerable correct 0.67, abstention recall 1.00 / precision 0.43, TTFT p95 1.6 s | Final test, local rehearsal |
+| LLM judge vs 55 labels | kappa 0.24, below the 0.6 bar, labels by an LLM: **not validated** | Judge validation |
+| Answer cache (mock, repeated questions) | 47.6 % hits; the cached answer is dropped once the edit is indexed (integration test) | Cost engineering |
+| Cloud cost | $0 so far; Cloud Run image 226 MB compressed | `docs/FINAL_TEST.md` |
 ## Part I — The Big Picture
 ### 1. The Problem: Stale RAG in a Regulated Domain
 ### 2. Core Concepts Primer
@@ -340,6 +355,15 @@ question fails, and prints one progress line per question. A free tier is fine f
 repeating a large evaluation in one day.
 
 ## Part V — Proof
+
+- **Tests:** 260 unit tests run in CI with no Docker or network; 36 integration tests run against real Postgres,
+  Redpanda, Qdrant and the gateway (`make test-integration`).
+- **Measurements:** every number above has a command (`make freshness-demo`, `eval-retrieval`, `ttft-demo`,
+  `eval-full`, `final-test-local`); raw results go to `docs/results/` (not committed, numbers only).
+- **Dashboards:** K2 and K3 captures in `docs/img/`.
+- **Not proven yet:** the Cloud Run (or Space) cold and warm TTFT, a human-validated judge, and any run larger
+  than 30 questions with the free-tier model.
+
 ## Part VI — Run It Yourself
 
 ```bash
@@ -367,6 +391,18 @@ If another stack already uses ports 5432, 9092 or 8000, override them:
 `POSTGRES_PORT=15432 REDPANDA_PORT=19092 ADMIN_PORT=18000 make up PROFILE=ingest`.
 
 ## Part VII — Reflection
+
+- **Measuring found the bugs.** A retrieval score of 0.51 turned out to be a query that required every word of the
+  question; a database that looked 10x slower was opening a connection per search. Neither showed in unit tests.
+- **The agent trades answers for safety, and the price is visible.** It never answered an unanswerable question,
+  but with a free-tier model a third of the answerable ones ended in an abstention. Next step: tune the
+  groundedness check (it rejects figures in longer answers) before adding more stages.
+- **Judge numbers need humans.** The judge disagreed with the labels (kappa 0.24) and the labels were written by
+  an LLM, so no quality claim rests on the judge. Relabeling by hand is the cheapest improvement left.
+- **Free tiers are for rehearsals.** Quotas ended several runs, and one provider's model leaked its reasoning into
+  the answers. The final script now checks quota first and retries, and the plan keeps cost at $0.
+- **What I would do differently:** write the per-question progress line and the quota preflight on day one; they
+  cost ten lines, and their absence cost me five wasted runs.
 
 ## License
 MIT
