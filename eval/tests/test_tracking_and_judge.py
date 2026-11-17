@@ -104,6 +104,18 @@ async def test_the_judge_reads_yes_or_no_and_sees_the_sources_and_the_answer():
     assert "USD 5.000" in prompt and "¿límite?" in prompt
 
 
+async def test_citation_markers_are_not_shown_to_the_judge_because_they_number_other_sources():
+    chat = JudgeChat("yes")
+
+    answer = "El recargo es 0,3% [2] y la ventana 24 horas [4]."
+
+    await judge_answer(chat, "q", ["fuente"], answer, max_tokens=512)
+
+    prompt = chat.messages[-1].content
+    assert "[2]" not in prompt.split("Answer:")[1] and "[4]" not in prompt.split("Answer:")[1]
+    assert "[1] fuente" in prompt  # the sources keep their own numbering
+
+
 async def test_an_unreadable_judge_reply_is_not_counted_as_a_verdict():
     assert await judge_answer(JudgeChat("hmm hard to say"), "q", ["s"], "a") is None
 

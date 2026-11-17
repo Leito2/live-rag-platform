@@ -20,7 +20,7 @@ All numbers are local (8 GB laptop, CPU) and come from the sections below; none 
 | Platform overhead before the model (mock) | TTFT p50 33 ms, p95 71 ms | Streaming with SSE |
 | Unanswerable questions, plain pipeline vs agent | never abstains vs abstains on ~42 % (qwen3:1.7b, 60 questions) | Evaluation harness |
 | Free-tier model through the gateway (n=30) | answerable correct 0.67, abstention recall 1.00 / precision 0.43, TTFT p95 1.6 s | Final test, local rehearsal |
-| LLM judge vs 55 labels | kappa 0.34 (0.24 with the first label set), below the 0.6 bar, labels by LLMs: **not validated** | Judge validation |
+| LLM judge vs 55 labels | kappa 0.79 with `gpt-oss-120b` as judge (0.34 with `gemma3:4b`), above the 0.6 bar; labels by LLMs, no human pass yet | Judge validation |
 | Answer cache (mock, repeated questions) | 47.6 % hits; the cached answer is dropped once the edit is indexed (integration test) | Cost engineering |
 | Cloud cost | $0 so far; Cloud Run image 226 MB compressed | `docs/FINAL_TEST.md` |
 ## Part I — The Big Picture
@@ -282,7 +282,7 @@ question it answers from the nearest article (abstention recall 0.0). The agent 
 within noise on this sample: `agent-noverify` is the same as `agent` (the figure check never fired), and
 dropping the grader costs one wrong answer and a false abstention but saves about 5 s at p95, so with a 1.7B
 model the grader is the expensive and least effective stage. The latency is the local CPU model, not the design.
-The judge marked 43 of 55 answers as supported and 12 as not; it counts as a conclusion only after kappa.
+The first judge (`gemma3:4b`) marked 43 of 55 answers as supported and 12 as not, but it did not pass the kappa check (see below); with the judge that did pass (`gpt-oss-120b`), 53 of 55 are supported and 2 are not.
 
 ### Judge validation
 
@@ -290,7 +290,7 @@ Some qualities (is every claim supported, not just every number) need a judge mo
 if it agrees with a person: `make eval-full` writes 60 answers to `to_label.csv`, you fill in `yes`/`no`, and
 `make judge-kappa` computes Cohen's kappa between your labels and the judge's. The judge counts for
 conclusions only if kappa >= 0.6, a threshold fixed before measuring; below it, its numbers are reported as
-signals. **Result: kappa = 0.34 on 55 answers, below the threshold, so the judge numbers are signals only.** Raw agreement is 46/55 (84 %): all 9 disagreements are the judge saying "no" to an answer that is supported (it is too strict, e.g. on `0,3%` vs a source with `0.3%`, or on honest abstentions); it never said "yes" to an answer the labelers rejected. Caveats: the sample has only 3 "no" labels, which makes kappa harsh, and the labels were written by models, not by a person. A first set by Claude Sonnet 5.5 (2 "no", kappa 0.24) and a second, independent set by an Opus 5.5 subagent at high effort (3 "no", kappa 0.34, the one in force) differ in a single row of 55, so the two labelers agree with each other far more than with the judge. A human pass remains open (`docs/results/m5/to_label.csv` keeps the labels, the original sheet had the column empty).
+signals. **Result: kappa = 0.79 on 55 answers with `gpt-oss-120b` (Groq free tier, through the gateway) as judge, above the threshold, so its verdicts count.** It said "yes" to 53 answers and "no" to 2; it agrees with the labels on 54 of 55, and both of its "no" match a "no" label (it catches 2 of the 3). The first judge, `gemma3:4b`, scored kappa 0.34 (0.24 against the first label set): it said "no" to 9 answers that were supported. Two things changed between those runs, and they were not separated: the judge model, and a bug in the judge input. The answer kept its `[n]` markers, which number the sources the answering model saw, while the judge was shown only the cited subset renumbered from 1, so a correct answer citing `[4]` looked wrong next to two sources. The judge now removes the markers before judging (citation accuracy is scored by its own metric). Caveats: the sample has only 3 "no" labels, so the kappa has a wide error margin; the labels were written by models (Claude Sonnet 5.5 and an Opus 5.5 subagent, which differ in 1 row of 55), not by a person; and the judge and the labelers are all LLMs, so they can share blind spots. A human pass remains open (`docs/results/m5/to_label.csv` keeps the labels; the verdicts of both judges are in `judged.json` and `judged.gemma3-4b.json`). Re-run with `uv run python scripts/rejudge.py --model <groq model>` (about 20 minutes at the free-tier rate).
 
 ### Observability
 
@@ -397,8 +397,9 @@ If another stack already uses ports 5432, 9092 or 8000, override them:
 - **The agent trades answers for safety, and the price is visible.** It never answered an unanswerable question,
   but with a free-tier model a third of the answerable ones ended in an abstention. Next step: tune the
   groundedness check (it rejects figures in longer answers) before adding more stages.
-- **Judge numbers need humans.** The judge disagreed with the labels (kappa 0.34) and the labels were written by
-  an LLM, so no quality claim rests on the judge. Relabeling by hand is the cheapest improvement left.
+- **A judge must be validated, and its input checked.** The first judge scored kappa 0.34. We also found a bug of ours
+  (the judge saw citation numbers that did not match its sources) that probably contributed; after fixing it and
+  using a larger model the kappa is 0.79 (the two changes were not measured separately). Both the judge and the labels are LLMs, so a human pass on the labels is still open.
 - **Free tiers are for rehearsals.** Quotas ended several runs, and one provider's model leaked its reasoning into
   the answers. The final script now checks quota first and retries, and the plan keeps cost at $0.
 - **What I would do differently:** write the per-question progress line and the quota preflight on day one; they

@@ -12,6 +12,7 @@ the human_label column (yes / no) and then:
 import csv
 import json
 import random
+import re
 import sys
 from collections import Counter
 from collections.abc import Sequence
@@ -22,6 +23,7 @@ from ragcore.domain.chat import ChatMessage
 from ragcore.ports import ChatModel
 
 JUDGE_KAPPA_MIN = 0.6
+_CITATION = re.compile(r"\s*\[\d+\]")
 _SYSTEM = (
     "You are a strict fact checker. Given a question, numbered sources and an answer, reply 'yes' only if "
     "every claim in the answer is supported by the sources, otherwise 'no'. Reply with one word."
@@ -45,13 +47,20 @@ def kappa_verdict(kappa: float) -> str:
     return "counts" if kappa >= JUDGE_KAPPA_MIN else "signals only"
 
 
-async def judge_answer(chat: ChatModel, question: str, sources: Sequence[str], answer: str) -> str | None:
-    """'yes', 'no', or ``None`` when the reply cannot be read (never guessed)."""
+async def judge_answer(
+    chat: ChatModel, question: str, sources: Sequence[str], answer: str, *, max_tokens: int = 8
+) -> str | None:
+    """'yes', 'no', or ``None`` when the reply cannot be read (never guessed).
+
+    A reasoning model spends part of ``max_tokens`` thinking: it needs far more than the 8 of a plain model.
+    """
     listed = "\n\n".join(f"[{n}] {text}" for n, text in enumerate(sources, start=1))
-    user = f"Question: {question}\n\nSources:\n{listed}\n\nAnswer: {answer}"
+    # The [n] markers number the sources the model saw, not the cited subset listed here: they only confuse
+    # the judge (a correct answer citing [4] looks wrong next to two sources). Citations are scored elsewhere.
+    user = f"Question: {question}\n\nSources:\n{listed}\n\nAnswer: {_CITATION.sub('', answer)}"
     reply = ""
     async with aclosing(chat.stream([ChatMessage("system", _SYSTEM), ChatMessage("user", user)],
-                                    max_tokens=8)) as stream:
+                                    max_tokens=max_tokens)) as stream:
         async for piece in stream:
             reply += piece.text
     words = reply.strip().lower().split()
