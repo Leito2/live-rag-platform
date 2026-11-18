@@ -7,7 +7,8 @@ shown, even if the check retracted it afterwards). The judge-based metrics (fait
 relevance) live in ``rag_eval.judge``.
 """
 import asyncio
-from collections import defaultdict
+import re
+from collections import Counter, defaultdict
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 
@@ -107,6 +108,42 @@ def _stats(values: list[float]) -> dict[str, float]:
     return {"p50": percentile(values, 50), "p95": percentile(values, 95)}
 
 
+def diagnose(question: Question, answer: Answer, corpus: Mapping[str, str]) -> dict:
+    """Why one answer ended as it did: numbers and labels only, never the answer text.
+
+    For a retraction by the figure check it lists the figures that the ground-truth articles do not state
+    (``off_evidence``), and splits them in those that no article of the KB states (``off_corpus``: a real
+    invention) and those that come from the question itself (``from_question``). A figure that is in the
+    KB but not in the evidence, or only in the question, points at a check that is too strict."""
+    evidence: set[str] = set()
+    for doc_id in question.relevant:
+        evidence |= figures(corpus.get(doc_id, ""))
+    everywhere: set[str] = set()
+    for body in corpus.values():
+        everywhere |= figures(body)
+    shown = figures(re.sub(r"\[\d+\]", "", answer.streamed))
+    off = shown - evidence
+    return {
+        "qid": question.qid, "kind": question.kind, "abstain_expected": question.abstain,
+        "abstained": answer.abstained, "retracted": answer.retracted, "reason": answer.reason,
+        "error": answer.error, "rewrites": answer.rewrites,
+        "cited_docs": len(answer.citations), "tokens_out": answer.tokens_out,
+        "off_evidence": sorted(off), "off_corpus": sorted(off - everywhere),
+        "from_question": sorted(off & figures(question.text)),
+    }
+
+
+def _reason_table(rows: list[tuple[Question, Answer, Score]]) -> dict:
+    """How many answers ended in each abstention/retraction reason, in total and per question kind."""
+    total: Counter[str] = Counter()
+    by_kind: dict[str, Counter[str]] = defaultdict(Counter)
+    for q, a, _ in rows:
+        if a.reason:
+            total[a.reason] += 1
+            by_kind[q.kind][a.reason] += 1
+    return {"total": dict(total), "by_kind": {kind: dict(c) for kind, c in by_kind.items()}}
+
+
 def summarize(results: list[tuple[Question, Answer, Score]]) -> dict:
     rows = results
     answerable = [(q, a, s) for q, a, s in rows if not q.abstain]
@@ -137,6 +174,7 @@ def summarize(results: list[tuple[Question, Answer, Score]]) -> dict:
         "tokens_out_mean": sum(a.tokens_out for _, a, _ in rows) / len(rows) if rows else 0.0,
         "rewrites_mean": sum(a.rewrites for _, a, _ in rows) / len(rows) if rows else 0.0,
         "by_kind": {kind: {"correct_rate": _rate(flags), "n": len(flags)} for kind, flags in by_kind.items()},
+        "reasons": _reason_table(rows),
     }
 
 

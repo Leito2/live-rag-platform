@@ -2,7 +2,7 @@
 import pytest
 
 from kbgen.questions import Question
-from rag_eval.generation import collect_answer, run_generation, score, summarize
+from rag_eval.generation import collect_answer, diagnose, run_generation, score, summarize
 from ragcore.domain.contracts import SSEEvent, StreamEvent
 
 pytestmark = pytest.mark.anyio
@@ -140,6 +140,36 @@ async def test_the_summary_aggregates_correctness_abstention_and_latency():
     assert summary["cite_rate"] == 1.0
     assert summary["ttft_ms"]["p50"] == 300.0 and summary["total_ms"]["p95"] == 600.0
     assert summary["by_kind"]["no_answer"]["correct_rate"] == 0.5
+
+
+async def test_the_summary_counts_abstentions_by_reason_and_by_question_kind():
+    ok, bad = question(qid="a"), question("multi_hop", qid="b")
+    none = question("no_answer", (), (), True, "c")
+    answers = [
+        (ok, await answer(cited(), done(abstained=True, reason="ungrounded"), q=ok)),
+        (bad, await answer(cited(), done(abstained=True, reason="ungrounded"), q=bad)),
+        (none, await answer(cited(), done(abstained=True, reason="no_relevant_sources"), q=none)),
+    ]
+
+    reasons = summarize([(q, a, score(q, a, CORPUS)) for q, a in answers])["reasons"]
+
+    assert reasons["total"] == {"ungrounded": 2, "no_relevant_sources": 1}
+    assert reasons["by_kind"]["multi_hop"] == {"ungrounded": 1}
+
+
+async def test_the_diagnosis_tells_an_invented_figure_from_one_the_question_or_the_kb_already_has():
+    q = Question("q", "¿Y si son 77 días?", "es", "simple", "p", None, None, frozenset({"limit-faq"}),
+                 frozenset({"5000"}), False)
+    a = await answer((SSEEvent.TOKEN, {"text": "USD 5.000 [1], 77 días [2], 2% y 9999."}),
+                     (SSEEvent.RETRACT, {"text": "No sé.", "reason": "ungrounded"}), cited(),
+                     done(abstained=True, reason="ungrounded"), q=q)
+
+    d = diagnose(q, a, CORPUS)
+
+    assert d["off_evidence"] == ["2", "77", "9999"]  # the citation markers [1] [2] are not figures
+    assert d["off_corpus"] == ["9999"]  # 77 is in another article, 2 in the fee article
+    assert d["from_question"] == ["77"]
+    assert d["reason"] == "ungrounded" and "text" not in d
 
 
 async def test_the_pause_goes_between_questions_not_before_the_first_or_inside_the_answer(monkeypatch):

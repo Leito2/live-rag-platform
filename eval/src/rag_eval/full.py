@@ -22,7 +22,7 @@ from kbgen.generator import generate_articles
 from kbgen.questions import Question, generate_eval_questions, stratified_sample
 from kbgen.sheet import load_sheet
 from rag_eval.gate import SHEET_PATH
-from rag_eval.generation import Answer, Score, run_generation, summarize
+from rag_eval.generation import Answer, Score, diagnose, run_generation, summarize
 from rag_eval.judge import judge_answer, write_labeling_sheet
 from rag_eval.tracking import log_run
 from ragcore.adapters.gateway_chat import GatewayChatModel
@@ -105,6 +105,10 @@ async def run_full(
                                          before_each=before_each, retries=retries,
                                          retry_pause_s=retry_pause_s, on_done=on_done)
             summaries[name] = summarize(results)
+            out.mkdir(parents=True, exist_ok=True)
+            with (out / "diagnosis.jsonl").open("a", encoding="utf-8") as sink:  # labels and figures only
+                for q, a, _ in results:
+                    sink.write(json.dumps({"config": name, "seed": seed, **diagnose(q, a, corpus)}) + "\n")
             log_run(name, {"n": n, "seed": seed, "alias": env.get("GATEWAY_ALIAS", "fast")}, summaries[name],
                     sink=out / "runs.jsonl")
             if name == "agent":
