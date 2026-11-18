@@ -132,6 +132,10 @@ def citation_shape(text: str) -> dict[str, int]:
     }
 
 
+def _both_readings(text: str) -> set[str]:
+    return figures(text) | figures(text, join_spaces=False)
+
+
 def diagnose(question: Question, answer: Answer, corpus: Mapping[str, str]) -> dict:
     """Why one answer ended as it did: numbers and labels only, never the answer text.
 
@@ -141,10 +145,10 @@ def diagnose(question: Question, answer: Answer, corpus: Mapping[str, str]) -> d
     KB but not in the evidence, or only in the question, points at a check that is too strict."""
     evidence: set[str] = set()
     for doc_id in question.relevant:
-        evidence |= figures(corpus.get(doc_id, ""))
+        evidence |= _both_readings(corpus.get(doc_id, ""))
     everywhere: set[str] = set()
     for body in corpus.values():
-        everywhere |= figures(body)
+        everywhere |= _both_readings(body)
     shown = figures(CITATION.sub("", answer.streamed))
     off = shown - evidence
     return {
