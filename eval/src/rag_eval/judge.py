@@ -20,10 +20,11 @@ from contextlib import aclosing
 from pathlib import Path
 
 from ragcore.domain.chat import ChatMessage
+from ragcore.domain.grounding import CITATION
 from ragcore.ports import ChatModel
 
 JUDGE_KAPPA_MIN = 0.6
-_CITATION = re.compile(r"\s*\[\d+\]")
+_CITATION = re.compile(r"\s*(?:" + CITATION.pattern + ")")
 _SYSTEM = (
     "You are a strict fact checker. Given a question, numbered sources and an answer, reply 'yes' only if "
     "every claim in the answer is supported by the sources, otherwise 'no'. Reply with one word."

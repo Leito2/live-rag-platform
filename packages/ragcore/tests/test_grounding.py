@@ -1,5 +1,5 @@
 """Seam 1 (M5): figure-consistency check. The default $0 groundedness verifier (PLAN.md §5.3, §16)."""
-from ragcore.domain.grounding import figures, split_claims, unsupported_claims
+from ragcore.domain.grounding import citation_numbers, figures, split_claims, unsupported_claims
 
 SOURCES = [
     "Transferencias: límite diario USD 5.000. La comisión internacional es 2%.",
@@ -40,3 +40,16 @@ def test_sentences_without_figures_cannot_be_judged_by_this_check_and_pass():
 def test_a_figure_from_the_question_is_not_evidence():
     # The sources are the only evidence: echoing the user's number back is not support.
     assert unsupported_claims("Sí, el límite es USD 9.999.", SOURCES) == ["Sí, el límite es USD 9.999."]
+
+
+def test_citation_numbers_read_both_the_ascii_and_the_full_width_marker_forms():
+    text = "Fee is 2% [1]. Limit is 5 000 【3】 and 【2†L1-L4】."
+
+    assert citation_numbers(text) == {1, 2, 3}
+    assert citation_numbers("No markers, 2% and [x] only.") == set()
+
+
+def test_a_full_width_citation_number_is_not_read_as_a_figure_of_the_claim():
+    # "2" is the citation, not a stated figure: the answer says 5 and the source says 5
+    assert unsupported_claims("The limit is 5 【2】.", ["Limit: 5."]) == []
+    assert unsupported_claims("The limit is 5 [2].", ["Limit: 5."]) == []

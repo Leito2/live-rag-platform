@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from kbgen.questions import Question
 from rag_eval.runner import percentile
 from ragcore.domain.contracts import AskRequest, SSEEvent, StreamEvent
-from ragcore.domain.grounding import figures, unsupported_claims
+from ragcore.domain.grounding import CITATION, figures, unsupported_claims
 
 
 @dataclass
@@ -108,6 +108,30 @@ def _stats(values: list[float]) -> dict[str, float]:
     return {"p50": percentile(values, 50), "p95": percentile(values, 95)}
 
 
+_SINGLE = re.compile(r"\[\d+\]")
+_GROUPED = re.compile(r"\[\d+(?:\s*[,;–-]\s*\d+)+\]")
+_LABELLED = re.compile(r"[\[(](?:sources?|fuentes?|src)\s*\d+[^\])]*[\])]", re.I)
+_ANY_BRACKET = re.compile(r"\[[^\]]*\]")
+
+
+def citation_shape(text: str) -> dict[str, int]:
+    """How an answer writes its citations, as counts: the text itself is never kept.
+
+    ``single`` is the only form the agent counts as a citation (``[1]``). The others are the ways a model
+    tends to cite instead: grouped (``[1, 2]``), labelled (``[Source 1]``), full-width or some other bracket.
+    A run where ``single`` is 0 but the others are not shows a format problem, not missing citations."""
+    return {
+        "single": len(_SINGLE.findall(text)),
+        "grouped": len(_GROUPED.findall(text)),
+        "labelled": len(_LABELLED.findall(text)),
+        "fullwidth": text.count("【"),
+        "other_bracket": sum(not (_SINGLE.fullmatch(m) or _GROUPED.fullmatch(m) or _LABELLED.fullmatch(m))
+                             for m in _ANY_BRACKET.findall(text)),
+        "chars": len(text),
+        "lines": text.count("\n") + 1 if text else 0,
+    }
+
+
 def diagnose(question: Question, answer: Answer, corpus: Mapping[str, str]) -> dict:
     """Why one answer ended as it did: numbers and labels only, never the answer text.
 
@@ -121,7 +145,7 @@ def diagnose(question: Question, answer: Answer, corpus: Mapping[str, str]) -> d
     everywhere: set[str] = set()
     for body in corpus.values():
         everywhere |= figures(body)
-    shown = figures(re.sub(r"\[\d+\]", "", answer.streamed))
+    shown = figures(CITATION.sub("", answer.streamed))
     off = shown - evidence
     return {
         "qid": question.qid, "kind": question.kind, "abstain_expected": question.abstain,
@@ -130,6 +154,7 @@ def diagnose(question: Question, answer: Answer, corpus: Mapping[str, str]) -> d
         "cited_docs": len(answer.citations), "tokens_out": answer.tokens_out,
         "off_evidence": sorted(off), "off_corpus": sorted(off - everywhere),
         "from_question": sorted(off & figures(question.text)),
+        "locale": question.locale, "shape": citation_shape(answer.streamed),
     }
 
 

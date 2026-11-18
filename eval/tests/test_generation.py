@@ -2,7 +2,7 @@
 import pytest
 
 from kbgen.questions import Question
-from rag_eval.generation import collect_answer, diagnose, run_generation, score, summarize
+from rag_eval.generation import citation_shape, collect_answer, diagnose, run_generation, score, summarize
 from ragcore.domain.contracts import SSEEvent, StreamEvent
 
 pytestmark = pytest.mark.anyio
@@ -170,6 +170,13 @@ async def test_the_diagnosis_tells_an_invented_figure_from_one_the_question_or_t
     assert d["off_corpus"] == ["9999"]  # 77 is in another article, 2 in the fee article
     assert d["from_question"] == ["77"]
     assert d["reason"] == "ungrounded" and "text" not in d
+
+
+def test_the_citation_shape_counts_each_way_a_model_cites_without_keeping_the_text():
+    shape = citation_shape("Fee is 2% [1]. Limit 5 [2, 3] and [Source 4]. See 【5】 or [x].")
+
+    assert shape == {"single": 1, "grouped": 1, "labelled": 1, "fullwidth": 1, "other_bracket": 1,
+                     "chars": 61, "lines": 1}
 
 
 async def test_the_pause_goes_between_questions_not_before_the_first_or_inside_the_answer(monkeypatch):

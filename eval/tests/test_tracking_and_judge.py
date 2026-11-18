@@ -116,6 +116,14 @@ async def test_citation_markers_are_not_shown_to_the_judge_because_they_number_o
     assert "[1] fuente" in prompt  # the sources keep their own numbering
 
 
+async def test_full_width_citation_markers_are_not_shown_to_the_judge_either():
+    chat = JudgeChat("yes")
+
+    await judge_answer(chat, "q", ["fuente"], "El recargo es 0,3% 【2】 y la ventana 24 horas 【4†L1】.")
+
+    assert "【" not in chat.messages[-1].content.split("Answer:")[1]
+
+
 async def test_an_unreadable_judge_reply_is_not_counted_as_a_verdict():
     assert await judge_answer(JudgeChat("hmm hard to say"), "q", ["s"], "a") is None
 

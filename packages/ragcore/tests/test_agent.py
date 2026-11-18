@@ -184,6 +184,25 @@ async def test_an_answer_that_cites_nothing_is_retracted_even_with_the_figure_ch
     assert "checking" not in states(events)
 
 
+async def test_an_answer_that_cites_with_full_width_brackets_counts_as_cited_and_is_kept():
+    # gpt-oss writes 【1】 on its own; 8 of 11 English answers were retracted as "uncited" for it
+    chat = ScriptedChat('{"relevant": [1]}', "El límite diario es USD 5.000 【1】.")
+
+    events = await run(FakeIndex([LIMIT]), chat)
+
+    assert SSEEvent.RETRACT not in names(events)
+    citations = next(e for e in events if e.name == SSEEvent.CITATIONS).data["citations"]
+    assert [c["doc_id"] for c in citations] == ["limit"] and events[-1].data["abstained"] is False
+
+
+async def test_a_wrong_figure_is_still_retracted_when_the_citation_is_full_width():
+    chat = ScriptedChat('{"relevant": [1]}', "El límite diario es USD 8.000 【1】.")
+
+    events = await run(FakeIndex([LIMIT]), chat)
+
+    assert next(e for e in events if e.name == SSEEvent.RETRACT).data["reason"] == "ungrounded"
+
+
 async def test_turning_the_figure_check_off_lets_a_wrong_figure_through():
     chat = ScriptedChat('{"relevant": [1]}', "El límite diario es USD 8.000 [1].")
 

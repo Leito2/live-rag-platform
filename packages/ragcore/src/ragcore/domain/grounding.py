@@ -9,6 +9,15 @@ from collections.abc import Sequence
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# A citation marker: `[1]`, or the full-width `【1】` (also `【1†L2-L4】`) that gpt-oss writes by itself even
+# when the prompt asks for ASCII brackets. Measured on 30 questions: 8 good English answers were retracted
+# as "uncited" because only `[1]` counted.
+CITATION = re.compile(r"\[(\d+)\]|【(\d+)(?:†[^】]*)?】")
+
+
+def citation_numbers(text: str) -> set[int]:
+    """The source numbers an answer cites, whichever marker form it used."""
+    return {int(a or b) for a, b in CITATION.findall(text)}
 
 
 def figures(text: str) -> set[str]:
@@ -29,4 +38,4 @@ def unsupported_claims(answer: str, sources: Sequence[str]) -> list[str]:
 
 
 def _without_citations(claim: str) -> str:
-    return re.sub(r"\[\d+\]", "", claim)
+    return CITATION.sub("", claim)

@@ -4,7 +4,6 @@ M4 version: one retrieval, one generation. M5 replaces the body with the LangGra
 groundedness, retract) and keeps this event contract, so the API and the UI do not change.
 """
 import asyncio
-import re
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
@@ -12,6 +11,7 @@ from contextlib import aclosing
 from ragcore.application.retrieval import retrieve
 from ragcore.domain.chat import ChatChunk, ChatError, ChatMessage, detect_locale
 from ragcore.domain.contracts import AskRequest, SSEEvent, StreamEvent
+from ragcore.domain.grounding import citation_numbers
 from ragcore.domain.search import SearchHit
 from ragcore.ports import ChatModel, Embedder, VectorIndex
 
@@ -31,7 +31,6 @@ _SYSTEM = {
         "the answer, say so explicitly instead of making it up. Answer in English, briefly and directly."
     ),
 }
-_CITATION = re.compile(r"\[(\d+)\]")
 
 
 def build_messages(question: str, hits: list[SearchHit], locale: str) -> list[ChatMessage]:
@@ -50,7 +49,7 @@ def source_tags(hits: list[SearchHit]) -> list[str]:
 
 
 def cited_sources(text: str, hits: list[SearchHit]) -> list[int]:
-    numbers = {int(n) for n in _CITATION.findall(text)}
+    numbers = citation_numbers(text)
     return sorted(n for n in numbers if 1 <= n <= len(hits))
 
 
