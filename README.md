@@ -19,7 +19,7 @@ All numbers are local (8 GB laptop, CPU) and come from the sections below; none 
 | Hybrid retrieval, Recall@5 | 0.92 (Qdrant) / 0.94 (pgvector) vs 0.84 dense only | Qdrant vs pgvector |
 | Platform overhead before the model (mock) | TTFT p50 33 ms, p95 71 ms | Streaming with SSE |
 | Unanswerable questions, plain pipeline vs agent | never abstains vs abstains on ~42 % (qwen3:1.7b, 60 questions) | Evaluation harness |
-| Free-tier model through the gateway (n=30) | answerable correct 0.67, abstention recall 1.00 / precision 0.43, TTFT p95 1.6 s local, 2.6 s through a public tunnel to a cloud index | Final test |
+| Free-tier model through the gateway (3 samples of 30) | answerable correct 1.00 / 1.00 / 1.00, false abstention 0.00, abstention precision and recall 1.00, TTFT p95 1.4-1.9 s; the first run had 0.62 until three citation-format bugs of ours were fixed | Final test |
 | LLM judge vs 55 labels | kappa 0.79 with `gpt-oss-120b` as judge (0.34 with `gemma3:4b`), above the 0.6 bar; labels by LLMs, no human pass yet | Judge validation |
 | Answer cache (mock, repeated questions) | 47.6 % hits; the cached answer is dropped once the edit is indexed (integration test) | Cost engineering |
 | Cloud cost | $0 so far; Cloud Run image 226 MB compressed | `docs/FINAL_TEST.md` |
@@ -221,19 +221,21 @@ The promise is **cite or abstain**. The system answers only when it can point at
 it does not know. There are three ways to end up abstaining:
 
 1. **No relevant sources**: the retrieved chunks did not help, even after one rewrite. The model is never asked to generate.
-2. **Uncited answer**: the model wrote an answer that cites nothing. It is retracted.
+2. **Uncited answer**: the model wrote an answer that cites nothing. It is retracted. A citation is `[1]`, a
+   group `[1, 2]` or the full-width `【1】` that gpt-oss writes by itself; any of them counts.
 3. **Ungrounded answer**: a sentence states a number that none of the sources states. It is retracted.
 
 The third check needs no model. In this domain (fees, limits, deadlines) the typical failure of a generated
 answer is a wrong figure, and a wrong figure is checkable with plain code: every number in the answer must
-appear in the sources (`5.000` and `5,000` count as the same number). It is free, deterministic and adds no
+appear in the sources (`5.000`, `5,000` and `5 000` count as the same number). It is free, deterministic and adds no
 latency. What it cannot judge is a sentence with no figures; an NLI model could, and the port for it is left
 open. The check can be switched off to measure its benefit.
 
 **Stream, then retract.** Tokens are streamed while the model writes, which keeps the first token fast, but the
 check can only run on the complete answer. So the user may briefly see text that is then taken back with a
 `retract` event, which replaces it with the abstention. The alternative, verifying first, delays every answer.
-The retraction rate is measured; if it is high, the default flips (ADR-0005).
+The retraction rate is measured; if it is high, the default flips (ADR-0005). With the free-tier model it is 0.00
+on answerable questions (see the final test), so the default stays.
 
 ### Evaluation harness
 
@@ -325,8 +327,9 @@ The same agent on the same real stack (Postgres + Qdrant in Docker, the e5 model
 model instead of a local one: Groq `openai/gpt-oss-20b`, through the gateway, **$0** (`make final-test-local`;
 the provider key stays in the gateway's own `.env`). It is the dress rehearsal of the Cloud Run test, minus Cloud Run.
 
-**Measured result** (30 questions, stratified: 12 plain, 6 colloquial, 6 multi-hop, 6 unanswerable; seed 11;
-15.6 minutes, 63 gateway calls, 24k tokens in and 5.6k out, no call failed, cost $0):
+**First measured result** (30 questions, stratified: 12 plain, 6 colloquial, 6 multi-hop, 6 unanswerable; seed 11;
+15.6 minutes, 63 gateway calls, 24k tokens in and 5.6k out, no call failed, cost $0). The cause of the weak numbers
+was found afterwards and is described below the table:
 
 | Metric | Value |
 |---|---|
@@ -339,15 +342,43 @@ the provider key stays in the gateway's own `.env`). It is the dress rehearsal o
 | Answers retracted after streaming | 0.47 |
 | TTFT p50 / p95 | 1.29 s / 1.63 s |
 
-What it says, without dressing it up. The agent never answered an unanswerable question and always cited, and
-the first token arrives in about 1.3 s, ten times faster than the local CPU model. But on this sample it is
-**too strict**: a third of the answerable questions ended in an abstention, and almost half of the answers were
-retracted after they had started streaming. The likely cause (not isolated here) is that this model writes
-longer answers (185 tokens on average) with figures the groundedness check cannot find in the sources, so the
-check retracts them: the cost of stream-then-retract showing up. n=30 is small, so every rate moves by 3 points
-per question. It is a smoke test of the whole path, not a benchmark.
+On this first run the agent never answered an unanswerable question and always cited, and the first token arrived
+in about 1.3 s, ten times faster than the local CPU model. But it was **too strict**: a third of the answerable
+questions ended in an abstention and almost half of the answers were retracted. I first guessed the groundedness
+check was rejecting the figures of longer answers. That guess was wrong, and what found the real cause was adding
+numbers to the evaluation instead of reading answers.
 
-Getting this number took several attempts, which is itself a finding about free tiers. Gemma 4 on Google leaked its
+**What was really happening.** The evaluation now counts every abstention and retraction by reason and by
+question kind, and records, per answer, how it writes its citations (counts only, never the text). Every one of the
+15 non-answers of that run was `uncited`; none was `ungrounded` and none was `no_relevant_sources`. A rerun that
+recorded the citation format showed that the 7 answerable questions that were retracted (6 in English, 1 in
+Spanish) had cited with the full-width `【1】` instead of `[1]`, which the agent did not recognise. The "figure hallucination" of 0.25 was the same bug: the digit inside `【3】` was read as an invented
+figure. Two more slips showed on a second sample: a grouped `[4, 5]` and a thousands separator written with a
+space, `5 000`, read as the numbers 5 and 000. The model was answering correctly; our parser was not reading it.
+
+All three were fixed in one shared parser (`ragcore.domain.grounding`), with unit tests, and the same agent and model
+were measured again on three samples of 30 questions (seeds 11 and 12 were used while fixing; **seed 13 was not
+looked at before it ran**):
+
+| Sample (30 questions) | Correct, answerable | False abstention | Abstention precision / recall | Figure hallucination | Retracted, all / answerable | TTFT p95 |
+|---|---|---|---|---|---|---|
+| Seed 11, first run, before the fixes | 0.62 | 0.38 | 0.40 / 1.00 | 0.25 | 0.50 / 0.38 | 1.56 s |
+| Seed 11, after | 1.00 | 0.00 | 1.00 / 1.00 | 0.00 | 0.20 / 0.00 | 1.77 s |
+| Seed 12, after | 1.00 | 0.00 | 1.00 / 1.00 | 0.00 | 0.20 / 0.00 | 1.44 s |
+| Seed 13, after (fresh) | 1.00 | 0.00 | 1.00 / 1.00 | 0.00 | 0.20 / 0.00 | 1.90 s |
+
+(The first table above is the same seed measured earlier: 0.67 and 0.33 against 0.62 and 0.38 here. That gap is the
+model's own sampling, a useful reminder of how little 30 questions can pin down.) The 6 retractions that remain in
+every sample are the 6 unanswerable questions, and they are the system working: the model does not say "I don't
+know" by itself, it answers without citing, and the citation rule retracts it. Citation rate and citation
+precision are 1.00 in all samples; the answers are about 175-190 tokens long.
+
+How far to trust it. This is 90 questions from one knowledge base and one free-tier model, and one error moves a rate
+by 3 points, so 1.00 means "no failure in these samples", not "never fails". Two of the three samples were used to find
+the bugs. The judge (`gpt-oss-120b`) has not yet looked at the answers of the fixed agent, so faithfulness beyond
+figures is still unmeasured for them.
+
+Getting these numbers took several attempts, which is itself a finding about free tiers. Gemma 4 on Google leaked its
 reasoning into the answer and stalled the stream. Groq's daily token quota ran out during repeated runs: the
 upstream HTTP 429 reached the client as a 503 (`all_providers_unavailable`), which made two runs 45 % and 81 %
 errors. The final script checks the quota with one request before it starts, asks again after a pause when a
@@ -375,19 +406,20 @@ its CPU, and the container shares a laptop with everything else.
 | Failed questions | 0 | 0 |
 | TTFT p50 / p95 | 1.29 s / 1.63 s | 2.02 s / 2.60 s |
 
-The answers behave the same (small differences are the model's sampling on n=30), and the first token takes about
+This tunnel run was made before the citation fixes above, so it shows the old behaviour on both sides; it has not
+been repeated with the fixed agent. The answers behave the same (small differences are the model's sampling on n=30), and the first token takes about
 0.7 s longer: the trip to the tunnel and to Qdrant Cloud in another region. A cold start was not measured: the
 container was already running when the questions began.
 
 ## Part V — Proof
 
-- **Tests:** 260 unit tests run in CI with no Docker or network; 36 integration tests run against real Postgres,
+- **Tests:** 278 unit tests run in CI with no Docker or network; 36 integration tests run against real Postgres,
   Redpanda, Qdrant and the gateway (`make test-integration`).
 - **Measurements:** every number above has a command (`make freshness-demo`, `eval-retrieval`, `ttft-demo`,
   `eval-full`, `final-test-local`, `final-test-tunnel`); raw results go to `docs/results/` (not committed, numbers only).
 - **Dashboards:** K2 and K3 captures in `docs/img/`.
-- **Not proven yet:** a run on a real cloud host (cold start, its CPU), a human-validated judge, and any run larger
-  than 30 questions with the free-tier model.
+- **Not proven yet:** a run on a real cloud host (cold start, its CPU), a human-validated judge, the judge's verdict
+  on the answers of the fixed agent, and any run larger than 30 questions with the free-tier model.
 
 ## Part VI — Run It Yourself
 
@@ -419,9 +451,12 @@ If another stack already uses ports 5432, 9092 or 8000, override them:
 
 - **Measuring found the bugs.** A retrieval score of 0.51 turned out to be a query that required every word of the
   question; a database that looked 10x slower was opening a connection per search. Neither showed in unit tests.
-- **The agent trades answers for safety, and the price is visible.** It never answered an unanswerable question,
-  but with a free-tier model a third of the answerable ones ended in an abstention. Next step: tune the
-  groundedness check (it rejects figures in longer answers) before adding more stages.
+- **Count the failures by reason before tuning anything.** A third of the answerable questions ended in an
+  abstention, and I blamed the groundedness check. Splitting the abstentions by reason showed none came from it:
+  all were citations written as `【1】`, a format our parser did not read. Three small format fixes took the
+  answerable questions from 0.62 to 1.00 correct. The same bug had inflated the "hallucination" rate, so earlier
+  numbers in this repository were wrong in the direction of making the system look worse, and they are corrected
+  above. The lesson is to test a parser against what the real model writes, not against what the prompt asks for.
 - **A judge must be validated, and its input checked.** The first judge scored kappa 0.34. We also found a bug of ours
   (the judge saw citation numbers that did not match its sources) that probably contributed; after fixing it and
   using a larger model the kappa is 0.79 (the two changes were not measured separately). Both the judge and the labels are LLMs, so a human pass on the labels is still open.
