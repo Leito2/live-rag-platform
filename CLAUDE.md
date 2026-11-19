@@ -25,6 +25,7 @@ make up PROFILE=full-lite          # docker compose profile: ingest | serve | fu
 make down
 make test-integration              # M1: real Postgres + Redpanda in Docker (project ragm1, ports 15432/19092)
 make freshness-demo                # 20 probes against the running stack, p50/p95 of edit -> retrievable
+make freshness-story               # step 6: ask, edit two articles via the Admin API, ask again (for a screen recording; docs/DEMO.md; unit-tested, not yet run live)
 make reindex                       # blue/green: new Qdrant collection from `articles`, swap alias kb_live
 make api                           # M4: query API on :8001 (needs Qdrant, the model, a gateway key)
 make ttft-demo                     # M4: question -> SSE over the real stack (project ragm4, ports 15436/16336, gateway on 18088, API on 18001), prints TTFT

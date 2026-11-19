@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 PROFILE ?= full-lite
-.PHONY: obs-demo eval-full judge-kappa api ttft-demo eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full final-test-local gcp-final-test analytics-export space-build index-cloud final-test-remote final-test-tunnel tf-plan-aws
+.PHONY: obs-demo eval-full judge-kappa api ttft-demo eval-retrieval help doctor setup up down test test-integration freshness-demo lint fmt tf-plan kb-seed reindex eval eval-full final-test-local gcp-final-test analytics-export space-build index-cloud final-test-remote final-test-tunnel tf-plan-aws freshness-story
 
 help:      ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -42,6 +42,8 @@ fmt:       ## Format
 	uv run ruff format .
 tf-plan:   ## Terraform plan only (never apply outside the final test)
 	cd infra/gcp && terraform init -backend=false && terraform validate
+freshness-story:   ## Step 6: ask, edit two articles through the Admin API, ask again; for a screen recording (docs/DEMO.md)
+	uv run python scripts/freshness_story.py
 tf-plan-aws:   ## Same for the AWS final test (infra/aws, ADR-0006)
 	cd infra/aws && terraform init -backend=false && terraform validate
 final-test-local:   ## M8: 200 questions, agent, free-tier model (Groq, then Google) via the gateway; numbers to docs/results/m8/

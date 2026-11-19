@@ -431,6 +431,7 @@ make test-integration               # M1: real Postgres + Redpanda, own ports (n
 make up PROFILE=ingest              # Postgres+pgvector, Qdrant, Redpanda, Admin API, relay, Spark job
 make kb-seed                        # generate the 340 articles and PUT them through the Admin API
 make freshness-demo                 # 20 probes, prints p50/p95 of edit -> retrievable
+make freshness-story                # ask, edit two articles through the Admin API, ask again (docs/DEMO.md)
 make reindex                        # blue/green re-index (new Qdrant collection + alias swap)
 make api                            # query API on :8001 (UI at /, POST /ask streams SSE)
 make ttft-demo                      # question -> answer over the real stack, prints time to first token

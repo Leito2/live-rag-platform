@@ -1,5 +1,11 @@
 # Plan: make the agent less strict without making it less safe
 
+> **Outcome (2026-11-18): done in two iterations, no change to the prompt, grader or check.** Step 0 showed that all
+> 15 non-answers were `uncited`, none `ungrounded`: the model cited with `【1】` (later also `[1, 2]`), and wrote
+> `5 000`, which our parser did not read. Fixing the parser took false abstention from 0.38 to 0.00 and plain
+> questions from 0.50 to 1.00 on three samples of 30 (README, "Final test, local rehearsal"). The hypotheses and
+> steps below were written before measuring and are kept as the record of what was assumed.
+
 ## Problem (measured, n=30, `docs/results/m8/`)
 The agent never answered an unanswerable question and always cited, but it refuses too much:
 
