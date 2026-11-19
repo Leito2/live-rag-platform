@@ -87,6 +87,8 @@ def main() -> None:
     parser.add_argument("--retries", type=int, default=2, help="re-ask a question that ended in an error")
     parser.add_argument("--retry-pause", type=float, default=60, help="seconds before re-asking")
     parser.add_argument("--out", type=Path, default=Path("docs/results/m8"))
+    parser.add_argument("--label-sheet", action="store_true",
+                        help="also write to_label.csv (git-ignored) for rejudge.py")
     args = parser.parse_args()
 
     base.ROUTES = ROUTES
@@ -109,6 +111,7 @@ def main() -> None:
             started = time.monotonic()
             summaries = asyncio.run(run_full(env, n=args.n, seed=args.seed, configs=args.configs.split(","),
                                              out=args.out, pause_s=args.pause,
+                                             make_label_sheet=args.label_sheet,
                                              before_each=ensure_qdrant, retries=args.retries,
                                              retry_pause_s=args.retry_pause, on_done=progress))
             wall = time.monotonic() - started

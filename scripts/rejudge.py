@@ -69,6 +69,10 @@ def report(labels: dict[str, str], verdicts: dict[str, str | None]) -> dict:
     shared = sorted(q for q in labels if verdicts.get(q) in ("yes", "no"))
     a, b = [labels[q] for q in shared], [verdicts[q] for q in shared]
     agree = sum(x == y for x, y in zip(a, b, strict=True))
+    if not labels:  # new answers nobody labelled: the judge's own verdict counts are the result
+        verdict_counts = [v for v in verdicts.values() if v in ("yes", "no")]
+        return {"n": len(verdict_counts), "unreadable": sum(v is None for v in verdicts.values()),
+                "judge_yes": verdict_counts.count("yes"), "judge_no": verdict_counts.count("no")}
     out = {
         "n": len(shared),
         "unreadable": sum(v is None for v in verdicts.values()),
