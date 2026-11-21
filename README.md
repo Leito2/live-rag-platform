@@ -229,7 +229,9 @@ The third check needs no model. In this domain (fees, limits, deadlines) the typ
 answer is a wrong figure, and a wrong figure is checkable with plain code: every number in the answer must
 appear in the sources (`5.000`, `5,000` and `5 000` count as the same number). It is free, deterministic and adds no
 latency. What it cannot judge is a sentence with no figures; an NLI model could, and the port for it is left
-open. The check can be switched off to measure its benefit.
+open. It was **not built**: the judge found no unsupported answer among the 24 that stayed on screen, so there is no
+measured gap for it to close. If a larger sample finds one, that is the next component. The check can be switched
+off to measure its benefit.
 
 **Stream, then retract.** Tokens are streamed while the model writes, which keeps the first token fast, but the
 check can only run on the complete answer. So the user may briefly see text that is then taken back with a
@@ -375,8 +377,14 @@ precision are 1.00 in all samples; the answers are about 175-190 tokens long.
 
 How far to trust it. This is 90 questions from one knowledge base and one free-tier model, and one error moves a rate
 by 3 points, so 1.00 means "no failure in these samples", not "never fails". Two of the three samples were used to find
-the bugs. The judge (`gpt-oss-120b`) has not yet looked at the answers of the fixed agent, so faithfulness beyond
-figures is still unmeasured for them.
+the bugs.
+
+**Faithfulness beyond figures.** One more run of seed 11 (same numbers: 1.00 correct, 0.00 false abstention, no
+failed question) kept the 24 answers that stayed on screen, and the judge validated above (`gpt-oss-120b`) read each
+one against the sources it cited: **24 of 24 supported, none unsupported**. Read it with its limits: the judge says
+"yes" to most answers (53 of 55 in its validation set), so a run of all yes is expected from a good agent and is
+also what a lenient judge would give; and it is one sample of 24. It is a sign that the figure check is not hiding
+unsupported sentences, not a proof.
 
 Getting these numbers took several attempts, which is itself a finding about free tiers. Gemma 4 on Google leaked its
 reasoning into the answer and stalled the stream. Groq's daily token quota ran out during repeated runs: the
@@ -418,8 +426,8 @@ container was already running when the questions began.
 - **Measurements:** every number above has a command (`make freshness-demo`, `eval-retrieval`, `ttft-demo`,
   `eval-full`, `final-test-local`, `final-test-tunnel`); raw results go to `docs/results/` (not committed, numbers only).
 - **Dashboards:** K2 and K3 captures in `docs/img/`.
-- **Not proven yet:** a run on a real cloud host (cold start, its CPU), a human-validated judge, the judge's verdict
-  on the answers of the fixed agent, and any run larger than 30 questions with the free-tier model.
+- **Not proven yet:** a run on a real cloud host (cold start, its CPU), a human-validated judge, the NLI verifier
+  (not built: no measured need on 24 judged answers), and any run larger than 30 questions with the free-tier model.
 
 ## Part VI — Run It Yourself
 
