@@ -111,7 +111,7 @@ def test_aws_secrets_script_passes_values_through_a_file_not_the_command_line(mo
     def fake_run(command, **kwargs):
         seen["command"] = command
         value_arg = command[command.index("--value") + 1]
-        seen["file_text"] = Path(value_arg.removeprefix("file:///").removeprefix("file://")).read_text("utf-8")
+        seen["file_text"] = Path(value_arg.removeprefix("file://")).read_text("utf-8")
 
     monkeypatch.setattr(module.subprocess, "run", fake_run)
     module.put("QDRANT_API_KEY", "s3cr3t-value", "/p", "us-east-1")

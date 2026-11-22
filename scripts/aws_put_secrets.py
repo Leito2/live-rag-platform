@@ -24,7 +24,7 @@ def put(name: str, value: str, prefix: str, region: str) -> None:
         holder.write_text(value, encoding="utf-8")
         subprocess.run(
             ["aws", "ssm", "put-parameter", "--name", f"{prefix}/{name}", "--type", "SecureString",
-             "--overwrite", "--region", region, "--value", holder.resolve().as_uri()],
+             "--overwrite", "--region", region, "--value", f"file://{holder.resolve()}"],  # the AWS CLI wants file://C:\path on Windows
             check=True, capture_output=True, text=True,
         )
 
