@@ -22,9 +22,10 @@ def put(name: str, value: str, prefix: str, region: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         holder = Path(tmp) / "value"
         holder.write_text(value, encoding="utf-8")
+        # the AWS CLI parses "file://C:\path" on Windows ("file:///C:/path" from Path.as_uri() fails there)
         subprocess.run(
             ["aws", "ssm", "put-parameter", "--name", f"{prefix}/{name}", "--type", "SecureString",
-             "--overwrite", "--region", region, "--value", f"file://{holder.resolve()}"],  # the AWS CLI wants file://C:\path on Windows
+             "--overwrite", "--region", region, "--value", f"file://{holder.resolve()}"],
             check=True, capture_output=True, text=True,
         )
 
