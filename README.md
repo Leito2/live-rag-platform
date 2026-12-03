@@ -1,17 +1,21 @@
 # 📡 Live RAG Platform
 
 > RAG over a knowledge base that changes: Postgres outbox/CDC → Kafka → Spark Structured Streaming → Qdrant + pgvector,
-> an agentic LangGraph retriever that cites or abstains, token streaming over SSE, and a final test on Cloud Run with
-> a free-tier LLM. **Headline (measured locally):** _an edit is searchable in p95 2.1 s; the agent never answered an
-unanswerable question; first token p95 1.6 s with a free-tier model; total cost $0._
+> an agentic LangGraph retriever that cites or abstains, token streaming over SSE, and a final test on AWS with
+> a free-tier LLM. **Headline:** _an edit is searchable in p95 2.1 s; on AWS the agent answered every answerable
+> question and abstained on every unanswerable one (30 of 30), first token p95 1.7 s with a free-tier model; total
+> cost $0._
+>
+> 📊 **[Project results: what ran where, every metric, what is traced → `RESULTS.md`](RESULTS.md)**
 
-**Status:** 🟢 M0–M6b built and measured locally, M7 (Terraform, Cloud Run image) written and validated but never applied,
-M8 rehearsed locally and run again through a public tunnel with the index in Qdrant Cloud; a run on a cloud host is not done yet (GCP rejected the card, Hugging Face Docker Spaces are paid; the AWS Free Plan deployment in `infra/aws` is written and validated, not applied). Full design in [`PLAN.md`](PLAN.md) (Spanish). Courses behind it: Stream engines
+**Status:** 🟢 M0–M6b built and measured locally; M7's GCP Terraform written and validated, never applied (GCP rejected the
+card); **M8 run on AWS** (EC2 on the Free Plan, Terraform in `infra/aws`; `terraform destroy` removes everything), after a local rehearsal
+and a run through a public tunnel. Full design in [`PLAN.md`](PLAN.md) (Spanish). Courses behind it: Stream engines
 (Spark for ML ingestion), LLM Token Streaming, Grafana & latency engineering (Learning vault).
 
 ## TL;DR — Results at a Glance
 
-All numbers are local (8 GB laptop, CPU) and come from the sections below; none is from a cloud run yet.
+Numbers are local (8 GB laptop, CPU) unless the row says AWS; they come from the sections below and from [`RESULTS.md`](RESULTS.md).
 
 | What | Result | Where |
 |---|---|---|
@@ -19,23 +23,113 @@ All numbers are local (8 GB laptop, CPU) and come from the sections below; none 
 | Hybrid retrieval, Recall@5 | 0.92 (Qdrant) / 0.94 (pgvector) vs 0.84 dense only | Qdrant vs pgvector |
 | Platform overhead before the model (mock) | TTFT p50 33 ms, p95 71 ms | Streaming with SSE |
 | Unanswerable questions, plain pipeline vs agent | never abstains vs abstains on ~42 % (qwen3:1.7b, 60 questions) | Evaluation harness |
+| **AWS EC2 + Qdrant Cloud + free-tier model (30 questions over the internet)** | answerable correct 1.00, false abstention 0.00, abstention precision and recall 1.00, 0 errors, TTFT p50 1.0 s / p95 1.7 s | [`RESULTS.md`](RESULTS.md) |
 | Free-tier model through the gateway (3 samples of 30) | answerable correct 1.00 / 1.00 / 1.00, false abstention 0.00, abstention precision and recall 1.00, TTFT p95 1.4-1.9 s; the first run had 0.62 until three citation-format bugs of ours were fixed | Final test |
 | LLM judge vs 55 labels | kappa 0.79 with `gpt-oss-120b` as judge (0.34 with `gemma3:4b`), above the 0.6 bar; labels by LLMs, no human pass yet | Judge validation |
 | Answer cache (mock, repeated questions) | 47.6 % hits; the cached answer is dropped once the edit is indexed (integration test) | Cost engineering |
-| Cloud cost | $0 so far; Cloud Run image 226 MB compressed | `docs/FINAL_TEST.md` |
+| Cloud cost | $0: AWS Free Plan credits for one `t3.small` (no NAT, load balancer or managed database) | `docs/FINAL_TEST.md` |
+
 ## Part I — The Big Picture
-### 1. The Problem: Stale RAG in a Regulated Domain
-### 2. Core Concepts Primer
-RAG · embeddings & ANN indexes · hybrid search & RRF · CDC & the outbox pattern · micro-batch streaming ·
-agentic RAG (grading, rewriting, abstention) · groundedness · SSE & TTFT · semantic caching · cost engineering
-### Key technologies at a glance
-- **CDC with an outbox** — every change in the knowledge base becomes an event, without losing any.
-- **Spark Structured Streaming** — processes those changes in small batches to update the indexes.
-- **Qdrant and pgvector** — two vector databases, compared on the same data.
-- **Agentic RAG** — answers with citations, or says it does not know.
-- **SSE (Server-Sent Events)** — the answer is streamed to the user as it is generated.
-- **BigQuery** — analytics on freshness, cost and knowledge gaps, within the free tier.
-### 3. What This Project Demonstrates · 4. Architecture · 5. Design Decisions · 6. Journey of a Change · 7. Journey of a Question
+
+### 1. The problem: stale RAG in a regulated domain
+
+A RAG assistant answers from the documents it indexed. Most systems index once, or every night. If the fee for an
+international transfer changes at 10:00 and the index is rebuilt at midnight, at 10:30 the assistant still quotes the
+old fee: in a bank, that is wrong financial information. On top of that come the usual problems of RAG in
+production: inventing figures, never saying "I don't know", a blank screen while the model writes, and the cost of
+every question.
+
+This project builds the help-center assistant of a fictional bank (340 articles in Spanish and English about fees,
+limits and deadlines) where **an edit reaches the index in about two seconds** and **every answer cites its sources
+or says it does not know**. The knowledge base is generated from one product sheet, so the right answer to every
+test question is known and every claim in this README is measured.
+
+### 2. How it works, in plain words
+
+```mermaid
+flowchart LR
+  subgraph Ingest["An edit becomes searchable (~2 s)"]
+    A[Admin API] -->|one transaction| B[(Postgres<br/>article + outbox)]
+    B --> C[Outbox relay] --> D[[Redpanda / Kafka]]
+    D --> E[Spark Structured Streaming<br/>2 s micro-batches]
+    E -->|same vectors| F[(Qdrant)]
+    E --> G[(pgvector)]
+  end
+  subgraph Query["A question becomes a cited answer"]
+    U[User] -->|POST /ask| API[FastAPI, SSE]
+    API --> AG[LangGraph agent]
+    AG --> F
+    AG --> GW[LLM gateway] --> M[Free-tier LLM]
+  end
+  E -.->|drop cached answers of edited docs| GW
+```
+
+1. **An editor saves an article.** The article and a "this changed" note are written in the same database
+   transaction, so a change can never be lost (the *transactional outbox* pattern).
+2. **A relay publishes the note** to a Kafka topic (Redpanda), in order per article.
+3. **Spark reads the changes every 2 seconds**, splits each article into chunks, turns them into vectors and writes
+   them to two vector databases. Old, repeated and late events are ignored by version, and an article that got
+   shorter leaves no stale chunks behind.
+4. **A user asks a question.** An agent searches by meaning *and* by exact words, keeps only the useful chunks,
+   tries once more with other words if nothing helps, and writes an answer that cites `[1]`, `[2]`.
+5. **The answer streams token by token.** If it cites nothing, or states a figure the sources do not contain, it is
+   taken back and replaced with "I don't know".
+
+### 3. Core concepts, in one line each
+
+| Concept | In one line | Where it matters here |
+|---|---|---|
+| RAG | Search the documents first, then let the model answer only from what was found | the whole query path |
+| Embeddings | A text turned into numbers, so texts with the same meaning are close | e5-small, 384 dimensions, CPU |
+| Hybrid search + RRF | Search by meaning and by exact words, then merge the two rankings | finds `USD 5.000` and typos alike |
+| Transactional outbox / CDC | Save the change and its event together, publish the event afterwards | no edit is ever lost |
+| Micro-batch streaming | Process changes in small groups every few seconds | many edits, one embedding call |
+| Idempotency | Doing it twice gives the same result as doing it once | replays overwrite instead of duplicating |
+| Agentic RAG | The pipeline decides: is this useful, search again, answer or abstain | LangGraph graph |
+| Groundedness | Every claim must be in the sources | every figure is checked in code |
+| SSE and TTFT | Stream the answer as it is written; time until the first word | first token p95 1.7 s on AWS |
+| LLM-as-judge + kappa | A model grades answers, trusted only if it agrees with labels | kappa 0.79, bar 0.6 |
+
+### 4. Tech stack
+
+| Layer | Technology | Why |
+|---|---|---|
+| Source of truth | PostgreSQL 17 + transactional outbox | an article and its event commit together |
+| Event log | Redpanda (Kafka API) | Kafka semantics in one small container |
+| Stream processing | Spark Structured Streaming 3.5 (`foreachBatch`) | batches the embeddings; checkpoints and retries |
+| Embeddings | `multilingual-e5-small`, ONNX int8 on CPU | Spanish + English, no GPU, same model at ingest and query |
+| Vector stores | Qdrant and pgvector, fed with identical vectors | a fair, measured comparison |
+| Agent | LangGraph | an explicit graph: grade, rewrite, generate, check, abstain |
+| API | FastAPI + Server-Sent Events | streaming over plain HTTP, real cancellation |
+| LLM access | my own `llm-gateway` (OpenAI-compatible) | cache, circuit breaker, budget cap in one place |
+| Models | Groq free tier (`gpt-oss-20b`, judge `gpt-oss-120b`); Ollama locally | $0 |
+| Observability | Prometheus, Grafana (dashboards as code), alert rules | freshness, answers, cost |
+| Analytics | BigQuery, SQL tested on DuckDB with `sqlglot` | no cloud needed in CI |
+| Infrastructure | Docker Compose (8 GB budget), Terraform, AWS EC2 + S3 + IAM + SSM, Qdrant Cloud | the final cloud test |
+| Quality | `uv`, `ruff`, `pytest`, GitHub Actions | 285 unit tests in CI, no services needed |
+
+**Considered and not used:** Debezium (more RAM than 8 GB allows; same event contract, so it can replace the relay),
+Flink (millisecond latency is not needed; batching the embeddings is), GCP Cloud Run (card rejected; its Terraform is
+kept and validated), Hugging Face Docker Spaces (paid for free accounts), Lambda and Fargate (cost, and SSE
+needs an adapter on Lambda), an NLI verifier (no measured gap to close, see "Why the system abstains"), a reranker
+(the port exists, no model is wired).
+
+### 5. Design decisions
+
+Each decision with real alternatives is written down as an ADR in [`docs/adr/`](docs/adr/):
+
+| Decision | Choice | Price paid |
+|---|---|---|
+| Capture changes | Transactional outbox + relay, not Debezium | one extra table and process |
+| Avoid duplicates | Deterministic chunk IDs (`uuid5(doc_id#chunk)`) | changing the ID scheme invalidates every index |
+| Order and deletes | `doc_version` never goes down; leftovers are deleted | versions are recorded last in every batch |
+| Two indexes | Same vectors in Qdrant and pgvector | double writes |
+| Model access | Always through the gateway (PLAN.md ADR-6) | one more network hop and service |
+| Cached answers | Invalidated after the indexes are written, not before ([ADR-0003](docs/adr/0003-cache-invalidation-after-indexing.md)) | ingestion depends on the gateway |
+| Show or verify first | Stream, then retract if the check fails ([ADR-0005](docs/adr/0005-stream-then-retract.md)) | a user may briefly see text that is taken back |
+| Code layout | Hexagonal-lite ([ADR-0002](docs/adr/0002-hexagonal-lite.md)), enforced by a test | more files |
+| Cloud at $0 | One EC2 instance on the AWS Free Plan ([ADR-0006](docs/adr/0006-aws-free-plan-for-the-final-test.md)) | no scale to zero |
+
 ## Part II — Components
 
 ### The knowledge base and the outbox (M1)
@@ -396,7 +490,7 @@ repeating a large evaluation in one day.
 ### Final test through a public tunnel (index in the cloud)
 
 GCP needs a card that was not accepted, and Hugging Face Docker Spaces turned out to be paid for free accounts, so
-there is **no cloud host in this project**. What was run instead (`make final-test-tunnel`, $0, no account):
+before the AWS run (see [`RESULTS.md`](RESULTS.md)) this was the closest thing to a cloud host. What was run (`make final-test-tunnel`, $0, no account):
 the image that would have run on the Space (query API + gateway in one container) runs
 on this laptop; the index is a **Qdrant Cloud** free cluster (340 articles, 660 chunks); the model is Groq's free
 tier; a Cloudflare quick tunnel gives it a public URL, and the same 30 questions go over HTTP/SSE through that
@@ -419,14 +513,36 @@ been repeated with the fixed agent. The answers behave the same (small differenc
 0.7 s longer: the trip to the tunnel and to Qdrant Cloud in another region. A cold start was not measured: the
 container was already running when the questions began.
 
+### Final test on AWS (a real cloud host)
+
+The same container as the tunnel run (query API + gateway) ran on **one EC2 `t3.small` on the AWS Free Plan**,
+created with Terraform ([`infra/aws`](infra/aws/), [ADR-0006](docs/adr/0006-aws-free-plan-for-the-final-test.md)): 8
+resources (the instance with IMDSv2 only, a security group open only to the owner's IP, a least-privilege IAM role, a
+private S3 bucket with the code bundle), the three secrets in SSM Parameter Store and never in Terraform state, no NAT,
+load balancer or managed database. The index stayed in Qdrant Cloud and the model was Groq's free tier; 30 questions
+went from a laptop over the public internet, after the citation fixes.
+
+| Metric | AWS |
+|---|---|
+| Correct, answerable / unanswerable (abstained) | 1.00 / 1.00 |
+| False abstention | 0.00 |
+| Cites / citation precision / figure hallucination | 1.00 / 1.00 / 0.00 |
+| Errors | 0 |
+| TTFT p50 / p95 | 996 ms / 1,697 ms |
+
+Two honest limits: a true cold start (stop and start the instance) was not measured, because the image was already
+built when the questions began; and the plan's target of TTFT p95 under 1.5 s warm was missed (1.7 s), which is the
+free-tier model's latency. Full detail in [`RESULTS.md`](RESULTS.md).
+
 ## Part V — Proof
 
-- **Tests:** 278 unit tests run in CI with no Docker or network; 36 integration tests run against real Postgres,
+- **Tests:** 285 unit tests run in CI with no Docker or network; 36 integration tests run against real Postgres,
   Redpanda, Qdrant and the gateway (`make test-integration`).
 - **Measurements:** every number above has a command (`make freshness-demo`, `eval-retrieval`, `ttft-demo`,
   `eval-full`, `final-test-local`, `final-test-tunnel`); raw results go to `docs/results/` (not committed, numbers only).
 - **Dashboards:** K2 and K3 captures in `docs/img/`.
-- **Not proven yet:** a run on a real cloud host (cold start, its CPU), a human-validated judge, the NLI verifier
+- **Cloud run:** 30 questions against an EC2 instance on AWS, all correct, 0 errors (`RESULTS.md`).
+- **Not proven yet:** a true cold start on the cloud host, a human-validated judge, the NLI verifier
   (not built: no measured need on 24 judged answers), and any run larger than 30 questions with the free-tier model.
 
 ## Part VI — Run It Yourself

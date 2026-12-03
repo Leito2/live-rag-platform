@@ -13,7 +13,7 @@ to the Paid Plan by hand. It needs a card to sign up, which the owner has to con
 
 ## Decision
 - **Host:** one EC2 instance of a Free-Plan-eligible type (`t3.small`, 2 GB) runs the same container as the
-  tunnel test (query API + gateway), built on first boot from a 2 MB bundle in a private S3 bucket.
+  tunnel test (query API + gateway), built on first boot from a ~0.5 MB bundle in a private S3 bucket.
 - **Index and model unchanged:** Qdrant Cloud free cluster and Groq's free tier through the gateway.
 - **Secrets:** three SSM Parameter Store parameters created by hand with the AWS CLI. Terraform never sees them,
   so the state file holds no key. The instance role can read only that prefix.
