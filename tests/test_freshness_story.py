@@ -145,3 +145,15 @@ def test_the_index_check_finds_a_figure_in_a_chunk_of_the_document_and_not_in_an
     assert searchable("a-faq", "7,500") and not searchable("a-faq", "5,000")
     assert searchable("b-policy", "5,000") and not searchable("b-policy", "7,500")
     assert not searchable("missing-doc", "5,000")
+
+
+def test_an_error_event_is_shown_instead_of_an_empty_answer():
+    lines = ["event: status", 'data: {"state": "retrieving"}', "",
+             "event: error", 'data: {"code": "model_unavailable"}']
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content="\n".join(lines).encode()))
+    seen = []
+
+    with httpx.Client(base_url="http://api", transport=transport) as client:
+        reply = story.ask_sse(client, "q", seen.append)
+
+    assert reply.text == "[error: model_unavailable]" and reply.abstained and seen == [reply.text]

@@ -3,7 +3,7 @@
     uv run python scripts/freshness_story.py        (the stack, the query API and a gateway must be running)
 
 1. asks a question and prints the answer with its citations;
-2. edits the two articles that state the figure, through the Admin API, exactly like a CMS would;
+2. edits the three articles that state the figure, through the Admin API, exactly like a CMS would;
 3. waits until the new figure is searchable in the index and prints how long that took;
 4. asks the same question again: the answer now carries the new figure;
 5. puts the original articles back, so the knowledge base is as it was.
@@ -20,7 +20,8 @@ from dataclasses import dataclass, field
 import httpx
 
 QUESTION = "What is the daily transfer limit?"
-DOCS = ("transfers-daily_limit-faq-en", "transfers-daily_limit-policy-en")
+# every English article that states the figure: an article left with the old value would contradict the edit
+DOCS = ("transfers-daily_limit-faq-en", "transfers-daily_limit-policy-en", "transfers-overview-en")
 OLD, NEW = "5,000", "7,500"  # the daily transfer limit before and after the edit
 BOLD, DIM, GREEN, RESET = "\033[1m", "\033[2m", "\033[32m", "\033[0m"
 
@@ -51,6 +52,9 @@ def ask_sse(client: httpx.Client, question: str, on_token: Callable[[str], None]
                     reply.text, reply.abstained = data["text"], True
                 elif name == "citations":
                     reply.cited = [c["title"] for c in data["citations"]]
+                elif name == "error":  # a failed answer must show, not look like an empty one
+                    reply.text, reply.abstained = f"[error: {data.get('code', 'unknown')}]", True
+                    on_token(reply.text)
                 elif name == "done":
                     reply.data_as_of, reply.ttft_ms = data.get("data_as_of"), data.get("ttft_ms")
                     reply.abstained = reply.abstained or data.get("abstained", False)

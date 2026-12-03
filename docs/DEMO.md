@@ -1,12 +1,20 @@
 # Demo: an edit shows up in the answer
 
-What it shows, in about a minute: ask a question, edit the two articles that state the figure through the Admin
+What it shows, in about a minute: ask a question, edit the three articles that state the figure through the Admin
 API (as a CMS would), and ask again. The answer changes, and the script prints how long the new text took to be
 searchable. Afterwards it puts the original articles back.
 
 `make freshness-story` runs it (`scripts/freshness_story.py`). Its logic is unit-tested with fakes and an in-memory
-Qdrant (`tests/test_freshness_story.py`). **It has not been run against the live stack yet**: that rehearsal is
-part of recording the demo, and the first real run decides whether the steps below need adjusting.
+Qdrant (`tests/test_freshness_story.py`). **Run live on 2026-12-03** (ingest stack in Docker, gateway and API on
+the host, Groq `gpt-oss-20b`): searchable 2.6 s after the edit, answer USD 5,000 before and USD 7,500 after, first token
+0.93 s / 0.88 s. The result is `docs/img/freshness-story.gif`.
+
+What the first live runs taught, and what changed in the script:
+- The overview article also states the limit. With it left at USD 5,000 the sources contradicted each other, so the
+  script now edits all three English articles that state the figure.
+- A failed answer (an `error` event, e.g. a spent free-tier quota) used to look like an empty answer. It is now
+  printed as `[error: <code>]`.
+- Free-tier per-minute quotas are small: four questions in under a minute failed. Leave a minute between runs.
 
 ## What has to be running
 

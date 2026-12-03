@@ -106,7 +106,7 @@ flowchart LR
 | Observability | Prometheus, Grafana (dashboards as code), alert rules | freshness, answers, cost |
 | Analytics | BigQuery, SQL tested on DuckDB with `sqlglot` | no cloud needed in CI |
 | Infrastructure | Docker Compose (8 GB budget), Terraform, AWS EC2 + S3 + IAM + SSM, Qdrant Cloud | the final cloud test |
-| Quality | `uv`, `ruff`, `pytest`, GitHub Actions | 285 unit tests in CI, no services needed |
+| Quality | `uv`, `ruff`, `pytest`, GitHub Actions | 286 unit tests in CI, no services needed |
 
 **Considered and not used:** Debezium (more RAM than 8 GB allows; same event contract, so it can replace the relay),
 Flink (millisecond latency is not needed; batching the embeddings is), GCP Cloud Run (card rejected; its Terraform is
@@ -185,6 +185,13 @@ search until the token is retrievable. First measurement (`make freshness-demo`,
 laptop): **p50 1.8 s, p95 ~2.1 s** for both Qdrant and pgvector, from the Admin API commit to a search hit.
 The very first probe after a cold start took 48 s (JVM and model start-up), which is why the demo reports
 the steady state and keeps the cold start as a separate number.
+
+**Seen end to end** (`make freshness-story`, real stack, Groq through the gateway, recorded 2026-12-03): the same
+question before and after an editor changes the daily limit through the Admin API. The edit was searchable 2.6 s after
+the commit, and the next answer carried the new figure (first token 0.93 s before, 0.88 s after). The GIF replays the
+real output; only idle pauses longer than 1.2 s are shortened.
+
+![An edit shows up in the answer](docs/img/freshness-story.gif)
 
 ## Part IV — Retrieval & Generation
 
@@ -536,7 +543,7 @@ free-tier model's latency. Full detail in [`RESULTS.md`](RESULTS.md).
 
 ## Part V — Proof
 
-- **Tests:** 285 unit tests run in CI with no Docker or network; 36 integration tests run against real Postgres,
+- **Tests:** 286 unit tests run in CI with no Docker or network; 36 integration tests run against real Postgres,
   Redpanda, Qdrant and the gateway (`make test-integration`).
 - **Measurements:** every number above has a command (`make freshness-demo`, `eval-retrieval`, `ttft-demo`,
   `eval-full`, `final-test-local`, `final-test-tunnel`); raw results go to `docs/results/` (not committed, numbers only).
@@ -555,7 +562,7 @@ make test-integration               # M1: real Postgres + Redpanda, own ports (n
 make up PROFILE=ingest              # Postgres+pgvector, Qdrant, Redpanda, Admin API, relay, Spark job
 make kb-seed                        # generate the 340 articles and PUT them through the Admin API
 make freshness-demo                 # 20 probes, prints p50/p95 of edit -> retrievable
-make freshness-story                # ask, edit two articles through the Admin API, ask again (docs/DEMO.md)
+make freshness-story                # ask, edit the articles through the Admin API, ask again (docs/DEMO.md)
 make reindex                        # blue/green re-index (new Qdrant collection + alias swap)
 make api                            # query API on :8001 (UI at /, POST /ask streams SSE)
 make ttft-demo                      # question -> answer over the real stack, prints time to first token

@@ -15,11 +15,12 @@ know, and the whole project, cloud run included, cost **$0**.
 | **Cloud run on AWS** (EC2, 30 questions over the internet) | answerable correct **1.00**, false abstention **0.00**, abstention precision / recall **1.00 / 1.00**, 0 errors, first token p50 **1.0 s** / p95 **1.7 s** |
 | Same agent, local stack, 3 independent samples of 30 | answerable correct 1.00 in all three, figure hallucination 0.00, citation precision 1.00 |
 | Edit saved → searchable (20 probes) | p50 **1.8 s**, p95 **~2.1 s**, in both Qdrant and pgvector |
+| Edit → next answer carries the new value (live demo, one run) | searchable in **2.6 s**, answer changed from USD 5,000 to USD 7,500 ([GIF](docs/img/freshness-story.gif)) |
 | Hybrid retrieval, Recall@5 (476 questions) | **0.92** Qdrant / **0.94** pgvector, against 0.84 for vectors alone |
 | LLM judge agreement with labels | Cohen's kappa **0.79** (bar fixed in advance: 0.6) |
 | Faithfulness of the answers shown | 24 of 24 supported by their cited sources, according to the validated judge |
 | Platform overhead before the model | first token p50 33 ms, p95 71 ms (mock model) |
-| Tests | **285** unit tests in CI (no Docker, no network) + **36** integration tests against real services |
+| Tests | **286** unit tests in CI (no Docker, no network) + **36** integration tests against real services |
 | Total cost | **$0** (free tiers and AWS Free Plan credits) |
 
 ## What the system does
@@ -213,7 +214,7 @@ Nothing below records the text of a question or an answer: metrics are numbers a
 ## Reproduce
 
 ```bash
-uv sync --all-packages --dev && uv run pytest -q     # 285 unit tests, no services
+uv sync --all-packages --dev && uv run pytest -q     # 286 unit tests, no services
 make up PROFILE=full-lite && make kb-seed             # the whole stack on 8 GB
 make freshness-demo                                   # edit -> searchable, p50/p95
 make final-test-local                                 # 30 questions with a free-tier model
